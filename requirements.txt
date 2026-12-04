@@ -2,6 +2,7 @@ beautifulsoup4
 fastapi
 httpx
 motor
+python-dotenv
 pydantic
 pymongo
 starlette

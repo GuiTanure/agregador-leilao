@@ -1,67 +1,73 @@
-import React from 'react';
-import { useFilters } from '../hooks/useFilters';
+import React, { useEffect, useState } from 'react';
 
-const FilterSidebar = ({ onFilter, onScrape }) => {
-  const { filters, updateFilter, options } = useFilters();
+const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange }) => {
+  const [draft, setDraft] = useState(filters);
+
+  useEffect(() => setDraft(filters), [filters]);
+
+  const update = (key, value) => {
+    const next = { ...draft };
+    if (value === '') delete next[key];
+    else next[key] = value;
+    setDraft(next);
+    if (key === 'state') onStateChange(value);
+  };
+
+  const submit = (event) => {
+    event.preventDefault();
+    onFilter(draft);
+  };
 
   return (
-    <aside className="w-full md:w-72 p-4 bg-white border-r border-gray-200 overflow-y-auto max-h-screen sticky top-0">
-      <h2 className="text-xl font-semibold mb-4">Filtros</h2>
-      <div className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium mb-1">Estado</label>
-          <select
-            className="w-full border rounded px-2 py-1"
-            value={filters.state || ''}
-            onChange={(e) => updateFilter('state', e.target.value || undefined)}
-          >
+    <form onSubmit={submit} className="filter-panel">
+      <h2 className="filter-title">Filtros de busca</h2>
+      <div className="filter-form">
+        <div className="field"><label htmlFor="state">Estado</label>
+          <select id="state" value={draft.state || ''} onChange={(e) => update('state', e.target.value)}>
             <option value="">Todos</option>
-            {options.states.map((s) => (
-              <option key={s} value={s}>{s}</option>
+            {filterOptions.states.map((state) => (
+              <option key={state.uf} value={state.uf}>{state.nome} ({state.uf})</option>
             ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Cidade</label>
-          <select
-            className="w-full border rounded px-2 py-1"
-            value={filters.city || ''}
-            onChange={(e) => updateFilter('city', e.target.value || undefined)}
-          >
+          </select></div>
+
+        <div className="field"><label htmlFor="city">Cidade</label>
+          <select id="city" value={draft.city || ''} onChange={(e) => update('city', e.target.value)} disabled={!draft.state}>
             <option value="">Todas</option>
-            {options.cities.map((c) => (
-              <option key={c} value={c}>{c}</option>
+            {filterOptions.cities.map((city) => (
+              <option key={city.slug} value={city.slug}>{city.nome}</option>
             ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Bairro</label>
-          <select
-            className="w-full border rounded px-2 py-1"
-            value={filters.neighborhood || ''}
-            onChange={(e) => updateFilter('neighborhood', e.target.value || undefined)}
-          >
+          </select></div>
+
+        <div className="field"><label htmlFor="propertyType">Tipo de imóvel</label>
+          <select id="propertyType" value={draft.propertyType || ''} onChange={(e) => update('propertyType', e.target.value)}>
             <option value="">Todos</option>
-            {options.neighborhoods.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-        </div>
-        {/* Additional filter controls can be added here following the same pattern */}
-        <button
-          className="mt-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded"
-          onClick={onFilter}
-        >
-          Filtrar
-        </button>
-        <button
-          className="mt-2 bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded"
-          onClick={onScrape}
-        >
-          Atualizar dados
-        </button>
+            {filterOptions.propertyTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+          </select></div>
+
+        <div className="field"><label htmlFor="bedrooms">Quartos (mínimo)</label>
+          <input id="bedrooms" type="number" min="0" value={draft.bedrooms || ''} onChange={(e) => update('bedrooms', e.target.value)} /></div>
+
+        <div className="field"><label htmlFor="parkingSpaces">Vagas de garagem (mínimo)</label>
+          <input id="parkingSpaces" type="number" min="0" value={draft.parkingSpaces || ''} onChange={(e) => update('parkingSpaces', e.target.value)} /></div>
+
+        <div className="field"><label htmlFor="financing">Financiável</label>
+          <select id="financing" value={draft.financing || ''} onChange={(e) => update('financing', e.target.value)}>
+            <option value="">Tanto faz</option>
+            <option value="1">Somente financiáveis</option>
+          </select></div>
+
+        <div className="field"><label htmlFor="auctionType">Modalidade</label>
+          <select id="auctionType" value={draft.auctionType || ''} onChange={(e) => update('auctionType', e.target.value)}>
+            <option value="">Todas</option>
+            {filterOptions.auctionTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+          </select></div>
+
+        <div className="field"><label htmlFor="minDiscount">Desconto mínimo (%)</label>
+          <input id="minDiscount" type="number" min="0" max="100" step="0.1" value={draft.minDiscount || ''} onChange={(e) => update('minDiscount', e.target.value)} /></div>
+
+        <div className="filter-actions"><button type="submit" className="button button-primary">Aplicar filtros</button></div>
       </div>
-    </aside>
+    </form>
   );
 };
 

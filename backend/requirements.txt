@@ -1,3 +1,9 @@
 fastapi
 uvicorn[standard]
 pymongo
+motor
+httpx
+beautifulsoup4
+lxml
+python-dotenv
+playwright

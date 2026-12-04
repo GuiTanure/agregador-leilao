@@ -1,131 +1,158 @@
-# Real Estate Auction Aggregator
+# Agregador de Leilões
 
-This project is organized into a full stack architecture:
+Aplicação para consultar imóveis de leilões. O projeto contém:
 
-- backend/: FastAPI backend with routes, scraper, services, models, utils, and db layers.
-- frontend/: Frontend application structure.
+- `backend/`: API em Python com FastAPI e persistência em MongoDB.
+- `frontend/`: interface web em React + Vite.
 
-Folder responsibilities:
+## Executar frontend e backend juntos
 
-- routes: API endpoint definitions. Handles incoming HTTP requests and maps them to service calls.
-- scraper: Modules to scrape real estate data from various bank auction websites.
-- services: Business logic and data processing, including data validation and transformation.
-- models: Data models and schemas representing the domain entities.
-- utils: Helper functions and utilities used across the backend.
-- db: Database connection and setup, including ORM configuration.
+São necessários dois terminais.
 
---------------------------------------------------
-BACKEND ARCHITECTURE
---------------------------------------------------
+usando: https://www.imoveisleilaobrasil.com.br/api?utm_source=chatgpt.com
+AVALIAR: https://github.com/Zalkya/zalkia-leiloes?utm_source=chatgpt.com
+https://venda-imoveis.caixa.gov.br/fotos/F844440251460321.jpg
+Terminal 1:
 
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Terminal 2:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+
+## Pré-requisitos
+
+- Python 3.10 ou superior
+- Node.js 18 ou superior e npm
+- MongoDB é opcional para consultar imóveis, mas necessário para persistir o histórico
+
+## Backend
+
+### Instalação
+
+No diretório do projeto, crie e ative um ambiente virtual:
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+Instale as dependências listadas no projeto e as dependências usadas pelo código do scraper:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install motor httpx beautifulsoup4 lxml
+```
+
+> `motor`, `httpx`, `beautifulsoup4` e `lxml` são importados pelo backend, mas ainda não estão listados em `backend/requirements.txt`.
+
+### Banco de dados (opcional)
+
+Para apenas consultar imóveis e imagens, o MongoDB não é necessário. Para guardar leilões e histórico de preços, configure o MongoDB; a listagem continua disponível se a gravação falhar.
+
+Se quiser usar essas rotas, inicie o MongoDB localmente. Por padrão, a aplicação usa:
+
+```text
+mongodb://localhost:27017
+```
+
+Para usar outra conexão, defina a variável `MONGO_DETAILS` antes de iniciar a API:
+
+```powershell
+$env:MONGO_DETAILS = "mongodb://usuario:senha@host:27017"
+```
+
+O banco utilizado é `real_estate_auctions` e a coleção é `properties`.
+
+### Executar a API
+
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Quando a API estiver disponível, a documentação automática do FastAPI estará em:
+
+- Swagger: http://localhost:8000/docs
+- ReDoc: http://localhost:8000/redoc
+
+As rotas previstas no código são:
+
+- `GET /properties/`
+- `GET /properties/filters`
+- `GET /properties/{id}`
+- `POST /scraper/scrape`
+
+### Situação atual do backend
+
+O arquivo `backend/main.py` é uma aplicação mínima que expõe apenas `GET /`. Para usar as rotas de imóveis e scraper, o comando correto é o que aponta para `app.main:app`, mostrado acima.
+
+O endpoint `POST /scraper/scrape` coleta a API pública e grava os imóveis e o histórico de preços no MongoDB.
+
+## Frontend
+
+Em outro terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Abra a URL exibida pelo Vite, normalmente http://localhost:5173.
+
+Para gerar a versão de produção:
+
+```powershell
+cd frontend
+npm run build
+npm run preview
+```
+
+
+
+## API usada pelo frontend
+
+O frontend consulta o backend local em `/api`. Ao buscar imóveis, o backend grava os registros e snapshots de preço no MongoDB; as imagens continuam sendo resolvidas em memória a partir do `linkOficial`.
+
+O backend local continua disponível para a API própria e para o scraper da Caixa, mas não é necessário para carregar os imóveis no frontend atual.
+
+## Fluxo esperado
+
+```text
+API pública -> scraper -> MongoDB -> API FastAPI -> frontend React
+```
+
+O scraper da Caixa é acionado pela rota `POST /scraper/scrape` e os imóveis são consultados pela rota `GET /properties/`.
+
+## Estrutura principal
+
+```text
 backend/
-│
-├── routes/
-│   ├── properties.py        # API endpoints related to property data
-│   └── scraper.py           # API endpoints to trigger or monitor scraping tasks
-│
-├── scraper/
-│   └── caixa_scraper.py     # Scraper implementation for Caixa Econômica Federal auctions
-│
-├── services/
-│   └── property_service.py  # Business logic for property data management
-│
-├── models/
-│   └── property.py          # Property data models and schemas
-│
-├── utils/
-│   └── helpers.py           # Utility functions and helpers
-│
-├── db.py                    # Database connection and ORM setup
-└── main.py                  # FastAPI app initialization and route inclusion
-
---------------------------------------------------
-FRONTEND ARCHITECTURE
---------------------------------------------------
+├── app/
+│   ├── models/       # Modelos de dados
+│   ├── routes/       # Rotas da API
+│   ├── scraper/      # Scrapers
+│   ├── services/     # Regras de negócio
+│   └── db.py         # Conexão com MongoDB
+└── main.py           # Aplicação mínima
 
 frontend/
-│
-├── components/
-│   ├── FilterSidebar        # UI component for filtering properties
-│   ├── PropertyCard         # UI component to display individual property info
-│   ├── PropertyGrid         # UI component to display a grid/list of properties
-│   ├── Pagination           # UI component for pagination controls
-│   └── Navbar               # Navigation bar component
-│
-├── pages/
-│   ├── Dashboard            # Main page showing property listings and filters
-│   └── PropertyDetails      # Detailed view of a single property
-│
-├── services/
-│   └── api                  # API service layer to communicate with backend
-│
-├── hooks/
-│   ├── useProperties        # Custom hook to fetch and manage property data
-│   └── useFilters           # Custom hook to manage filter state and logic
-│
-├── styles/
-│   └── global.css           # Global CSS styles
-│
-└── utils/                   # Utility functions for frontend
-
---------------------------------------------------
-SYSTEM DESCRIPTION
---------------------------------------------------
-
-1. Data flow: scraper → database → API → frontend
-
-- Scraper modules (e.g., caixa_scraper.py) extract auction property data from bank websites.
-- Scraped data is processed and stored in the database via services and models.
-- The backend exposes API endpoints to query property data.
-- The frontend consumes these APIs to display auction properties to users.
-
-2. Main API endpoints
-
-- GET /properties: List properties with support for filters, pagination, and sorting.
-- GET /properties/{id}: Retrieve detailed information about a specific property.
-- POST /scraper/caixa: Trigger scraping of Caixa Econômica Federal auction properties.
-- GET /scraper/status: Check status of scraping tasks.
-
-3. Property data model fields
-
-- id: Unique identifier
-- title: Property title or description
-- address: Full address of the property
-- city: City where the property is located
-- state: State abbreviation
-- auction_date: Date and time of the auction
-- starting_price: Initial auction price
-- current_bid: Current highest bid (if applicable)
-- auction_status: Computed status (active or finished)
-- bank: Bank holding the auction (e.g., Caixa)
-- property_type: Type of property (house, apartment, land, etc.)
-- images: List of image URLs
-- details: Additional property details (area, bedrooms, bathrooms, etc.)
-
-4. How auction status (active/finished) should be calculated
-
-- The auction_status is derived by comparing the current date/time with the auction_date.
-- If the current date/time is before the auction_date, status is "active".
-- If the auction_date has passed, status is "finished".
-
-5. How filters should work
-
-- Filters can be applied on city, state, property_type, price range, auction_status, and auction_date range.
-- Filters are passed as query parameters to the GET /properties endpoint.
-- The backend applies filters in the database query to return matching properties.
-
-6. How pagination and sorting should work
-
-- Pagination is supported via query parameters: page (default 1) and page_size (default 20).
-- Sorting can be applied on fields like auction_date, starting_price, and current_bid.
-- Sorting direction can be ascending or descending.
-- The backend returns paginated results with metadata (total count, pages, current page).
-
-7. How new scrapers (Banco do Brasil, Santander, etc.) can be added later
-
-- Add new scraper modules under backend/scraper/ (e.g., banco_do_brasil_scraper.py).
-- Implement scraping logic specific to the bank's auction site.
-- Add corresponding routes under backend/routes/scraper.py to trigger new scrapers.
-- Extend services to handle data processing for new banks.
-- Update property model if needed to accommodate bank-specific fields.
-- Frontend remains unchanged as it consumes unified API data.
+├── src/
+│   ├── components/   # Componentes React
+│   ├── hooks/        # Hooks de estado e consulta
+│   ├── pages/        # Telas
+│   ├── services/     # Cliente da API
+│   └── styles/       # Estilos globais
+└── package.json
+```

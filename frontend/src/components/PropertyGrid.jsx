@@ -2,15 +2,13 @@ import React from 'react';
 import PropertyCard from './PropertyCard';
 
 const PropertyGrid = ({ properties = [] }) => {
+  if (properties.length === 0) {
+    return <p className="empty-message">Nenhum imóvel encontrado com esses filtros.</p>;
+  }
+
   return (
     <div className="property-grid">
-      {properties.length === 0 ? (
-        <p>Nenhum imóvel encontrado</p>
-      ) : (
-        properties.map((property) => (
-          <PropertyCard key={property.id} property={property} />
-        ))
-      )}
+      {properties.map((property) => <PropertyCard key={property.id} property={property} />)}
     </div>
   );
 };

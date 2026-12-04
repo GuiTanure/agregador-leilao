@@ -1,143 +1,145 @@
+# app/backend/app/scraper/caixa_scraper.py
 import httpx
 from bs4 import BeautifulSoup
-from datetime import datetime
-from typing import List, Dict, Any
-import asyncio
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import re
 
-BASE_URL = "https://venda-imoveis.caixa.gov.br"
-SEARCH_URL = f"{BASE_URL}/busca-imovel.asp"
-LOAD_LIST_URL = f"{BASE_URL}/sistema/carregaListaImoveis.asp"
-DETAIL_URL_TEMPLATE = f"{BASE_URL}/imovel/{{property_id}}"
+class CaixaScraper:
+    BASE_URL = "https://venda-imoveis.caixa.gov.br"
 
-async def fetch_hidden_inputs(session: httpx.AsyncClient) -> List[str]:
-    """
-    Fetch the search page and extract all hidden input values named hdnImov1, hdnImov2, etc.
-    """
-    response = await session.get(SEARCH_URL)
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, 'lxml')
-    inputs = soup.find_all('input', {'type': 'hidden'})
-    property_ids = []
-    for inp in inputs:
-        name = inp.get('name', '')
-        if name.startswith('hdnImov'):
-            value = inp.get('value', '')
-            if value:
-                property_ids.extend(value.split('|'))
-    return list(set(property_ids))  # Remove duplicates
-
-async def load_property_list(session: httpx.AsyncClient, property_ids: List[str]) -> List[Dict[str, Any]]:
-    """
-    Send POST request with all property IDs joined by '|', parse the HTML response to extract property cards.
-    """
-    if not property_ids:
-        return []
-
-    payload = {'hdnImov': '|'.join(property_ids)}
-    response = await session.post(LOAD_LIST_URL, data=payload)
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, 'lxml')
-    properties = []
-
-    # Assuming each property card is within a specific container, e.g., div with class 'property-card'
-    cards = soup.find_all('div', class_='property-card')
-    for card in cards:
-        property_id = ''
-        title = ''
-        sale_price = 0.0
-
-        # Extract property_id from link
-        link_tag = card.find('a', href=True)
-        if link_tag:
-            href = link_tag['href']
-            # Example pattern: /imovel/123456
-            parts = href.split('/')
-            if len(parts) >= 3:
-                property_id = parts[-1]
-        # Extract title
-        title_tag = card.find('h3')
-        if title_tag:
-            title = title_tag.get_text(strip=True)
-        # Extract sale price
-        price_tag = card.find('span', class_='sale-price')
-        if price_tag:
-            price_text = price_tag.get_text(strip=True).replace('R$', '').replace('.', '').replace(',', '.')
-            try:
-                sale_price = float(price_text)
-            except:
-                sale_price = 0.0
-        properties.append({
-            'property_id': property_id,
-            'title': title,
-            'sale_price': sale_price
-        })
-    return properties
-
-async def load_property_details(session: httpx.AsyncClient, property_id: str) -> Dict[str, Any]:
-    """
-    Fetch detailed property page and extract all relevant details.
-    """
-    url = DETAIL_URL_TEMPLATE.format(property_id=property_id)
-    response = await session.get(url)
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, 'lxml')
-
-    def get_text_or_none(selector):
-        tag = soup.select_one(selector)
-        return tag.get_text(strip=True) if tag else None
-
-    def get_float_or_none(selector):
-        text = get_text_or_none(selector)
-        if text:
-            text = text.replace('R$', '').replace('.', '').replace(',', '.')
-            try:
-                return float(text)
-            except:
-                return None
-        return None
-
-    def get_int_or_none(selector):
-        val = get_text_or_none(selector)
-        if val:
-            try:
-                return int(val)
-            except:
-                return None
-        return None
-
-    # Extract basic info
-    property_id_value = property_id
-    title = get_text_or_none('h1.property-title')
-    state = get_text_or_none('span.state')
-    city = get_text_or_none('span.city')
-    neighborhood = get_text_or_none('span.neighborhood')
-    address = get_text_or_none('span.address')
-    property_type = get_text_or_none('span.property-type')
-    area = get_float_or_none('span.area')
-    bedrooms = get_int_or_none('span.bedrooms')
-    parking_spaces = get_int_or_none('span.parking-spaces')
-    sale_price = get_float_or_none('span.sale-price')
-    evaluation_price = get_float_or_none('span.evaluation-price')
-    discount_percentage = get_float_or_none('span.discount-percentage')
-    occupied_text = get_text_or_none('span.occupied')
-    occupied = occupied_text.lower() == 'sim' if occupied_text else False
-    auction_date_str = get_text_or_none('span.auction-date')
-    auction_date = auction_date_str if auction_date_str else ''
-    # Additional details
-    condo_fee = get_float_or_none('span.condo-fee')
-    condo_fee_condition = get_text_or_none('span.condo-fee-condition')
-    iptu = get_float_or_none('span.iptu')
-    iptu_condition = get_text_or_none('span.iptu-condition')
-    image_url = ''
-    img_tag = soup.find('img', class_='property-image')
-    if img_tag:
-        image_url = img_tag.get('src', '')
-    detail_url = url
-
-    # Determine auction status
-    auction_status = 'active'
-    if auction_date:
+    def parse_price(self, price_str: str):
+        if not price_str:
+            return None
+        cleaned = re.sub(r'[^\d,]', '', price_str).replace('.', '').replace(',', '.')
         try:
-            auction_dt = datetime.strptime(auction_date, '%Y-%m-%d')
-            today = datetime.now()
-            if
+            return Decimal(cleaned)
+        except (InvalidOperation, ValueError):
+            return None
+
+    def parse_date(self, date_str: str):
+        try:
+            return datetime.strptime(date_str, "%d/%m/%Y").replace(tzinfo=timezone.utc)
+        except:
+            return None
+
+    def get_auction_status(self, auction_date):
+        if not auction_date:
+            return "unknown"
+        return "active" if auction_date >= datetime.now() else "finished"
+
+    async def get_property_ids(self):
+        """Fetch all hidden inputs hdnImov* from search page"""
+        url = f"{self.BASE_URL}/busca-imovel.asp"
+        async with httpx.AsyncClient() as client:
+            r = await client.get(url)
+            soup = BeautifulSoup(r.text, "lxml")
+            ids = []
+            for inp in soup.find_all("input"):
+                name = inp.get("name", "")
+                if name.startswith("hdnImov"):
+                    val = inp.get("value", "")
+                    if val:
+                        ids.extend(val.split("|"))
+            return ids
+
+    async def load_property_list(self, ids):
+        """Send POST to carregaListaImoveis.asp and parse property list"""
+        url = f"{self.BASE_URL}/sistema/carregaListaImoveis.asp"
+        data = {"hdnImov": "|".join(ids)}
+
+        async with httpx.AsyncClient() as client:
+            r = await client.post(url, data=data)
+            soup = BeautifulSoup(r.text, "lxml")
+            properties = []
+
+            for li in soup.select("li.group-block-item, tr"):  # ajustável se lista for <li> ou <tr>
+                try:
+                    text = li.get_text(" ", strip=True)
+                    price_text = re.search(r'R\$\s*[\d\.,]+', text)
+                    price = self.parse_price(price_text.group(0)) if price_text else None
+
+                    link = li.find("a", onclick=True)
+                    property_id = None
+                    if link:
+                        m = re.search(r"detalheImovel\((\d+)\)", link["onclick"])
+                        if m:
+                            property_id = m.group(1)
+
+                    properties.append({
+                        "property_id": property_id,
+                        "title": text,
+                        "sale_price": price,
+                        "detail_url": f"{self.BASE_URL}/detalhes-imovel.asp?hdnimovel={property_id}",
+                        "raw_data": {"list_response_html": r.text, "listing_text": text, "listing_html": str(li)},
+                    })
+                except:
+                    continue
+            return properties
+
+    async def get_property_details(self, property_id):
+        """Scrape full property details from detail page"""
+        url = f"{self.BASE_URL}/detalhes-imovel.asp?hdnimovel={property_id}"
+        async with httpx.AsyncClient() as client:
+            r = await client.get(url)
+            soup = BeautifulSoup(r.text, "lxml")
+            text = soup.get_text(" ", strip=True)
+
+            # Basic extraction via regex or parsing tables
+            state = None
+            city = None
+            m = re.search(r"-\s*([A-Z]{2})", text)
+            if m:
+                state = m.group(1)
+
+            auction_date = None
+            m = re.search(r"(\d{2}/\d{2}/\d{4})", text)
+            if m:
+                auction_date = self.parse_date(m.group(1))
+
+            # Other fields placeholder
+            return {
+                "property_id": property_id,
+                "source": "Caixa",
+                "title": None,
+                "state": state,
+                "city": city,
+                "neighborhood": None,
+                "address": None,
+                "property_type": None,
+                "area": None,
+                "bedrooms": None,
+                "parking_spaces": None,
+                "sale_price": None,
+                "evaluation_price": None,
+                "discount_percentage": None,
+                "accepts_financing": None,
+                "accepts_fgts": None,
+                "in_dispute": None,
+                "auction_type": None,
+                "auction_date": auction_date,
+                "auction_status": None,
+                "condo_fee": None,
+                "condo_fee_condition": None,
+                "iptu": None,
+                "iptu_condition": None,
+                "image_url": None,
+                "detail_url": url,
+                "raw_data": {"detail_response_html": r.text, "detail_text": text},
+                "created_at": datetime.now(timezone.utc),
+                "updated_at": datetime.now(timezone.utc)
+            }
+
+    async def scrape_properties(self, limit: int = 50):
+        """Full scrape flow"""
+        ids = await self.get_property_ids()
+        props = await self.load_property_list(ids[:limit])
+        results = []
+        for p in props:
+            if p.get("property_id"):
+                details = await self.get_property_details(p["property_id"])
+                list_raw = p.get("raw_data", {})
+                details["raw_data"] = {**details.get("raw_data", {}), **list_raw}
+                details.update({key: value for key, value in p.items() if key != "raw_data"})
+                results.append(details)
+        return results

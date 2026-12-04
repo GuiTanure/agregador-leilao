@@ -1,80 +1,66 @@
-// src/pages/Dashboard.jsx
-
-import React, { useState, useEffect } from 'react';
-import { getProperties, getFilterOptions, scrapeProperties } from '../services/api';
+import React, { useEffect, useState } from 'react';
+import { getFilterOptions, getProperties } from '../services/api';
 import PropertyGrid from '../components/PropertyGrid';
 import Pagination from '../components/Pagination';
 import FilterSidebar from '../components/FilterSidebar';
-import { useProperties } from '../hooks/useProperties';
+
+const emptyOptions = { states: [], cities: [], propertyTypes: [], auctionTypes: [] };
 
 const Dashboard = () => {
-  const [filters, setFilters] = useState({});
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [filters, setFilters] = useState({ state: 'MG', city: 'belo-horizonte' });
+  const [filterOptions, setFilterOptions] = useState(emptyOptions);
+  const [result, setResult] = useState({ properties: [], total: 0, page: 1, pageSize: 20 });
   const [loading, setLoading] = useState(false);
-  const [filterOptions, setFilterOptions] = useState({});
-
-  const {
-    properties = [],
-    total,
-    page: currentPage,
-    setPage: setCurrentPage
-  } = useProperties(filters);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    getFilterOptions().then(setFilterOptions).catch(() => {});
+    getFilterOptions('MG').then(setFilterOptions).catch(() => setError('Não foi possível carregar os filtros.'));
   }, []);
 
   useEffect(() => {
     setLoading(true);
-    getProperties({ ...filters, page })
-      .then((data) => {
-        if (data) {
-          setCurrentPage(data.page || 1);
-          setTotalPages(Math.ceil((data.total || 0) / (data.pageSize || 1)));
-        }
-      })
-      .catch(() => {})
+    setError('');
+    getProperties({ ...filters, page: result.page, pageSize: 20, sort: 'relevancia' })
+      .then(setResult)
+      .catch(() => setError('Não foi possível carregar os imóveis.'))
       .finally(() => setLoading(false));
-  }, [filters, page]);
+  }, [filters, result.page]);
 
-  const handleFilterChange = (newFilters) => {
-    setFilters(newFilters);
-    setPage(1);
+  const handleStateChange = (state) => {
+    setFilterOptions((current) => ({ ...current, cities: [] }));
+    if (state) getFilterOptions(state).then(setFilterOptions).catch(() => {});
   };
 
-  const handleScrape = () => {
-    scrapeProperties();
-  };
-
-  const handlePageChange = (newPage) => {
-    setPage(newPage);
+  const handleFilter = (nextFilters) => {
+    setFilters(nextFilters);
+    setResult((current) => ({ ...current, page: 1 }));
   };
 
   return (
-    <div className="flex">
-      <div className="sidebar">
+    <div className="app-shell">
+      <header className="topbar"><div className="topbar-inner">
+        <h1>Agregador de imóveis de leilão</h1>
+        <p>Encontre oportunidades por localização, tipo e condições de compra.</p>
+      </div></header>
+      <div className="page-layout">
+      <aside>
         <FilterSidebar
-          onFilter={handleFilterChange}
-          onScrape={handleScrape}
+          filters={filters}
           filterOptions={filterOptions}
+          onFilter={handleFilter}
+          onStateChange={handleStateChange}
         />
-      </div>
-
-      <div className="container">
-        {loading ? (
-          <p>Carregando...</p>
-        ) : (
-          <>
-            <PropertyGrid properties={properties} />
-            <Pagination
-              currentPage={currentPage || 1}
-              totalPages={totalPages || 1}
-              onPageChange={handlePageChange}
-            />
-          </>
-        )}
-      </div>
+      </aside>
+      <main className="content-area">
+        <div className="content-header"><div><h2>Imóveis encontrados</h2><span className="result-count">{result.total.toLocaleString('pt-BR')} oportunidades</span></div></div>
+        {error && <p className="error-message">{error}</p>}
+        {loading ? <p className="loading-message">Carregando imóveis...</p> : <PropertyGrid properties={result.properties} />}
+        <Pagination
+          currentPage={result.page}
+          totalPages={Math.max(1, Math.ceil(result.total / result.pageSize))}
+          onPageChange={(page) => setResult((current) => ({ ...current, page }))}
+        />
+      </main></div>
     </div>
   );
 };

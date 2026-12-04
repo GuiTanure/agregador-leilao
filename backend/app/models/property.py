@@ -24,8 +24,8 @@ class Property(BaseModel):
     detail_url: str
 
     class Config:
-        allow_population_by_field_name = True
-        schema_extra = {
+        populate_by_name = True
+        json_schema_extra = {
             "example": {
                 "id": "123456",
                 "image": "https://example.com/image.jpg",
