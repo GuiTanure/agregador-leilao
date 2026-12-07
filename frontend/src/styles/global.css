@@ -99,6 +99,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .analysis-financial-line.is-balance { padding-top: 4px; border-bottom: 0; color: #102a43; font-weight: 800; }
 .analysis-financial-line.is-balance strong { color: #145c3d; font-size: 1.05rem; }
 .analysis-financial-statement > small { color: #69798a; }
+.analysis-property-financial-form { display: grid; gap: 14px; padding: 20px; border: 1px solid #d9e6f1; border-radius: 10px; background: #f8fbfe; }
+.analysis-property-financial-form > p { margin: 0; color: #526273; font-size: .9rem; }
+.analysis-property-financial-form label { display: grid; gap: 6px; color: #1f344a; font-size: .85rem; font-weight: 700; }
+.analysis-property-financial-form input { min-height: 40px; padding: 8px 10px; border: 1px solid #ccd7e3; border-radius: 7px; color: #263b50; background: #fff; font: inherit; }
+.analysis-property-financial-form input[readonly] { background: #eef3f7; }
 .analysis-auctioneer-fee { padding: 14px 18px; border: 1px solid #e1e8f0; border-radius: 10px; color: #526273; background: #fbfdff; font-size: .82rem; }
 .analysis-itbi-estimate, .analysis-registration-estimate { padding: 14px 18px; border: 1px solid #e1e8f0; border-radius: 10px; color: #526273; background: #fbfdff; font-size: .82rem; }
 .analysis-result-card > .analysis-empty { grid-column: 1 / -1; margin: 0; }

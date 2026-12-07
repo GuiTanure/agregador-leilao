@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getITBIImportStatus, getMarketAnalysis, startITBIImport, startMarketAnalysis } from '../services/api';
+import { getITBIImportStatus, getMarketAnalysis, getPropertyFinancialData, savePropertyFinancialData, startITBIImport, startMarketAnalysis } from '../services/api';
 import { calculateRegistrationCost } from '../utils/registrationCost';
 
 const money = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
@@ -25,8 +25,37 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
   const [sortBy, setSortBy] = useState('similarity');
   const [importStatus, setImportStatus] = useState('');
   const [view, setView] = useState('summary');
+  const [financialDataStatus, setFinancialDataStatus] = useState('checking');
+  const [financialData, setFinancialData] = useState({ property_registration_number: '', iptu: '' });
+  const [financialDataMissing, setFinancialDataMissing] = useState({ registration: false, iptu: false });
+  const [financialDataError, setFinancialDataError] = useState('');
+  const [savingFinancialData, setSavingFinancialData] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    const loadFinancialData = async () => {
+      try {
+        const data = await getPropertyFinancialData(property.id);
+        if (cancelled) return;
+        const registration = String(data.property_registration_number || '').trim();
+        const iptu = data.iptu ?? '';
+        const missing = { registration: !registration, iptu: iptu === '' };
+        setFinancialData({ property_registration_number: registration, iptu: String(iptu) });
+        setFinancialDataMissing(missing);
+        setFinancialDataStatus(missing.registration || missing.iptu ? 'required' : 'ready');
+      } catch (requestError) {
+        if (!cancelled) {
+          setFinancialDataError(requestError.message || 'Não foi possível carregar os dados financeiros do imóvel.');
+          setFinancialDataStatus('error');
+        }
+      }
+    };
+    loadFinancialData();
+    return () => { cancelled = true; };
+  }, [property.id]);
+
+  useEffect(() => {
+    if (financialDataStatus !== 'ready') return undefined;
     let cancelled = false;
     let timer;
     const wait = (ms) => new Promise((resolve) => { timer = window.setTimeout(resolve, ms); });
@@ -53,7 +82,42 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
 
     load();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [property.id]);
+  }, [property.id, financialDataStatus]);
+
+  const saveMissingFinancialData = async (event) => {
+    event.preventDefault();
+    setSavingFinancialData(true);
+    setFinancialDataError('');
+    try {
+      const saved = await savePropertyFinancialData(property.id, {
+        property_registration_number: financialData.property_registration_number,
+        iptu: financialData.iptu,
+      });
+      setFinancialData({ property_registration_number: saved.property_registration_number, iptu: String(saved.iptu) });
+      setFinancialDataStatus('ready');
+    } catch (requestError) {
+      setFinancialDataError(requestError.message || 'Não foi possível salvar os dados financeiros do imóvel.');
+    } finally {
+      setSavingFinancialData(false);
+    }
+  };
+
+  const retryFinancialDataLookup = async () => {
+    setFinancialDataStatus('checking');
+    setFinancialDataError('');
+    try {
+      const data = await getPropertyFinancialData(property.id);
+      const registration = String(data.property_registration_number || '').trim();
+      const iptu = data.iptu ?? '';
+      const missing = { registration: !registration, iptu: iptu === '' };
+      setFinancialData({ property_registration_number: registration, iptu: String(iptu) });
+      setFinancialDataMissing(missing);
+      setFinancialDataStatus(missing.registration || missing.iptu ? 'required' : 'ready');
+    } catch (requestError) {
+      setFinancialDataError(requestError.message || 'Não foi possível carregar os dados financeiros do imóvel.');
+      setFinancialDataStatus('error');
+    }
+  };
 
   useEffect(() => {
     const closeOnEscape = (event) => { if (event.key === 'Escape') onClose(); };
@@ -69,6 +133,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
   const hasItbiEstimate = isBeloHorizonteSelected;
   const registrationCost = calculateRegistrationCost(auctionPrice, '5%');
   const appraisalValue = result?.subject?.appraisal_value ?? property.avaliacao ?? property.appraisal_value;
+  const iptuValue = financialData.iptu === '' ? null : Number(financialData.iptu);
   const renovationCost = auctionPrice == null ? null : Number(auctionPrice) * 0.05;
   const saleBrokerage = appraisalValue == null ? null : Number(appraisalValue) * 0.05;
   const incomeTaxBaseReady = appraisalValue != null && auctionPrice != null && (!hasItbiEstimate || registrationCost != null);
@@ -84,6 +149,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     hasItbiEstimate && { label: 'ITBI (3% sobre o valor do lance)', amount: auctionPrice == null ? null : Number(auctionPrice) * 0.03 },
     hasAuctioneerFee && { label: 'Comissão do leiloeiro (5% do valor do lance)', amount: Number(auctionPrice) * 0.05 },
     hasItbiEstimate && { label: 'Registro em cartório (Tabela MG 2026, item 5.e; ISSQN 5%)', amount: registrationCost },
+    { label: 'IPTU atualizado (não deduzido do cálculo do IR)', amount: iptuValue },
     { label: 'Reforma (estimativa de 5% do lance; dedutível com comprovação)', amount: renovationCost },
     { label: 'Desocupação', amount: 5000 },
     { label: 'Corretagem na venda (5% do valor de avaliação)', amount: saleBrokerage },
@@ -141,18 +207,34 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
           <button type="button" className="history-close" aria-label={view !== 'summary' ? 'Voltar para a análise' : 'Fechar análise'} onClick={view !== 'summary' ? () => setView('summary') : onClose}>×</button>
         </header>
 
-        {(loading || analysis?.status === 'running' || analysis?.status === 'queued') && (
+        {financialDataStatus === 'checking' && <p className="history-state" role="status">Consultando no cadastro a inscrição imobiliária e o IPTU…</p>}
+        {financialDataStatus === 'error' && <div className="history-state history-error" role="alert">
+          <p>{financialDataError}</p>
+          <button type="button" className="analysis-refresh" onClick={retryFinancialDataLookup}>Tentar novamente</button>
+        </div>}
+        {financialDataStatus === 'required' && <form className="analysis-property-financial-form" onSubmit={saveMissingFinancialData}>
+          <p>Não encontrei todos esses dados no cadastro do imóvel. Informe o que está faltando para continuar; os valores serão salvos no MongoDB.</p>
+          <label>Inscrição imobiliária / índice cadastral
+            <input type="text" value={financialData.property_registration_number} onChange={(event) => setFinancialData((current) => ({ ...current, property_registration_number: event.target.value }))} readOnly={!financialDataMissing.registration} required maxLength={100} />
+          </label>
+          <label>IPTU atualizado (R$)
+            <input type="number" value={financialData.iptu} onChange={(event) => setFinancialData((current) => ({ ...current, iptu: event.target.value }))} readOnly={!financialDataMissing.iptu} required min="0" step="0.01" />
+          </label>
+          {financialDataError && <p className="history-error" role="alert">{financialDataError}</p>}
+          <button type="submit" className="analysis-refresh" disabled={savingFinancialData}>{savingFinancialData ? 'Salvando…' : 'Salvar e continuar'}</button>
+        </form>}
+
+        {financialDataStatus === 'ready' && (loading || analysis?.status === 'running' || analysis?.status === 'queued') && (
           <div className="analysis-progress" role="status"><span className="analysis-spinner" />
             <div><strong>{analysis?.progress || 'Iniciando análise…'}</strong><p>O processamento ocorre no backend. Você pode aguardar nesta janela.</p></div>
           </div>
         )}
-        {error && <p className="history-state history-error" role="alert">{error}</p>}
-        {!result && <div className="analysis-content">
+        {financialDataStatus === 'ready' && error && <p className="history-state history-error" role="alert">{error}</p>}
+        {!result && financialDataStatus === 'ready' && <div className="analysis-content">
           {view === 'summary' ? <section className="analysis-viability-card">
             <strong>Viabilidade financeira: x%</strong>
             <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
           </section> : <>
-            <button type="button" className="analysis-refresh" onClick={() => setView('summary')}>Voltar para a análise</button>
             {financialStatement}
           </>}
         </div>}
@@ -173,10 +255,8 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
                 <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
               </section>
             </> : view === 'financial-details' ? <>
-              <button type="button" className="analysis-refresh" onClick={() => setView('summary')}>Voltar para a análise</button>
               {financialStatement}
             </> : <>
-            <button type="button" className="analysis-refresh" onClick={() => setView('summary')}>Voltar para a análise</button>
             <section className="analysis-summary analysis-summary-primary">
               <div><span>Estimativa de mercado pela média ponderada</span><strong>{money(result.estimated_value?.weighted)}</strong><small>{result.primary_geographic_group || 'Sem grupo geográfico suficiente'} · {result.statistics?.count || 0} comparáveis · confiabilidade {result.confidence?.level || 'baixa'}</small></div>
               <div><span>Preço ponderado por m²</span><strong>{money(result.estimated_value?.weighted_price_per_sqm)}</strong><small>Pesos por similaridade, normalizados</small></div>

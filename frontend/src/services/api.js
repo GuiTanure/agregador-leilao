@@ -12,6 +12,23 @@ export const getMarketAnalysis = async (analysisId) => {
   return response.json();
 };
 
+export const getPropertyFinancialData = async (propertyId) => {
+  const response = await fetch(`${API_BASE_URL}/imovel/${encodeURIComponent(propertyId)}/dados-financeiros`);
+  if (!response.ok) throw new Error('Não foi possível consultar a inscrição imobiliária e o IPTU.');
+  return response.json();
+};
+
+export const savePropertyFinancialData = async (propertyId, data) => {
+  const response = await fetch(`${API_BASE_URL}/imovel/${encodeURIComponent(propertyId)}/dados-financeiros`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || 'Não foi possível salvar a inscrição imobiliária e o IPTU.');
+  }
+  return response.json();
+};
+
 export const startITBIImport = async () => {
   const response = await fetch(`${API_BASE_URL}/itbi/import`, { method: 'POST' });
   if (!response.ok) throw new Error('Não foi possível iniciar a atualização do ITBI.');

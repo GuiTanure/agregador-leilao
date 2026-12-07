@@ -119,6 +119,12 @@ class PropertyService:
     def _property_document(data: Dict[str, Any], pid: str, now: datetime) -> Dict[str, Any]:
         fields = ("property_type", "city", "neighborhood", "address", "description", "private_area", "total_area", "land_area", "bedrooms", "parking_spaces", "images", "latitude", "longitude")
         doc = {key: data.get(key) for key in fields if data.get(key) is not None}
+        registration_number = data.get("property_registration_number") or data.get("inscricao_imobiliaria") or data.get("indice_cadastral")
+        if registration_number:
+            doc["property_registration_number"] = str(registration_number).strip()
+        iptu = decimal128(data.get("iptu"))
+        if iptu is not None:
+            doc["iptu"] = iptu
         doc.update({"_id": pid, "caixa_id": str(data.get("caixa_id", data.get("id", pid))), "uf": data.get("uf"), "created_at": now, "updated_at": now})
         return doc
 

@@ -19,6 +19,7 @@ class Property(BaseModel):
     occupied: bool
     condo_fee: Optional[float]
     condo_fee_condition: Optional[str]
+    property_registration_number: Optional[str] = None
     iptu: Optional[float]
     iptu_condition: Optional[str]
     detail_url: str

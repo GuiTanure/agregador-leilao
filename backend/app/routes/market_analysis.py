@@ -1,8 +1,11 @@
 import asyncio
 from datetime import datetime, timezone
 from uuid import uuid4
+from decimal import Decimal
 
+from bson.decimal128 import Decimal128
 from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from pydantic import BaseModel, Field
 
 from app import db
 from app.services.itbi_importer import ITBIImporter
@@ -19,6 +22,61 @@ def _now():
 
 def _importer():
     return ITBIImporter(db.market_transactions_collection, db.market_data_imports_collection)
+
+
+class PropertyFinancialDataInput(BaseModel):
+    property_registration_number: str = Field(min_length=1, max_length=100)
+    iptu: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+
+
+def _property_id(property_id: str) -> str:
+    normalized = "".join(character for character in property_id if character.isdigit())
+    if not normalized:
+        raise HTTPException(status_code=400, detail="NÃºmero do imÃ³vel invÃ¡lido.")
+    return normalized
+
+
+@router.get("/imovel/{property_id}/dados-financeiros")
+async def get_property_financial_data(property_id: str):
+    normalized_id = _property_id(property_id)
+    property_doc = await db.properties_collection.find_one(
+        {"_id": normalized_id}, {
+            "property_registration_number": 1, "inscricao_imobiliaria": 1,
+            "indice_cadastral": 1, "iptu": 1, "iptu_value": 1, "annual_iptu": 1,
+        }
+    )
+    if property_doc is None:
+        raise HTTPException(status_code=404, detail="ImÃ³vel nÃ£o encontrado no MongoDB.")
+    registration_number = (property_doc.get("property_registration_number")
+                           or property_doc.get("inscricao_imobiliaria")
+                           or property_doc.get("indice_cadastral"))
+    iptu = property_doc.get("iptu")
+    if iptu is None:
+        iptu = property_doc.get("iptu_value", property_doc.get("annual_iptu"))
+    if isinstance(iptu, Decimal128):
+        iptu = str(iptu.to_decimal())
+    elif iptu is not None:
+        iptu = str(iptu)
+    return {"property_registration_number": registration_number, "iptu": iptu}
+
+
+@router.put("/imovel/{property_id}/dados-financeiros")
+async def save_property_financial_data(property_id: str, payload: PropertyFinancialDataInput):
+    normalized_id = _property_id(property_id)
+    registration_number = payload.property_registration_number.strip()
+    if not registration_number:
+        raise HTTPException(status_code=422, detail="Informe a inscriÃ§Ã£o imobiliÃ¡ria ou Ã­ndice cadastral.")
+    result = await db.properties_collection.update_one(
+        {"_id": normalized_id},
+        {"$set": {
+            "property_registration_number": registration_number,
+            "iptu": Decimal128(payload.iptu),
+            "financial_data_updated_at": _now(),
+        }},
+    )
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="ImÃ³vel nÃ£o encontrado no MongoDB.")
+    return {"property_registration_number": registration_number, "iptu": str(payload.iptu)}
 
 
 
