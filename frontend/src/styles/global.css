@@ -94,6 +94,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .analysis-financial-line { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid #edf1f5; color: #526273; font-size: .88rem; }
 .analysis-financial-line strong { color: #1f344a; text-align: right; }
 .analysis-financial-line.is-debit strong { color: #9b3030; }
+.analysis-financial-line.is-tax-base { color: #1f344a; font-weight: 700; }
+.analysis-financial-line.is-tax-base strong { color: #1f344a; }
 .analysis-financial-line.is-balance { padding-top: 4px; border-bottom: 0; color: #102a43; font-weight: 800; }
 .analysis-financial-line.is-balance strong { color: #145c3d; font-size: 1.05rem; }
 .analysis-financial-statement > small { color: #69798a; }

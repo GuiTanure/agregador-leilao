@@ -6,6 +6,17 @@ import { calculateRegistrationCost } from '../utils/registrationCost';
 const money = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const number = (value, digits = 2) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: digits });
 const date = (value) => value ? new Date(value).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '—';
+const capitalGainsTax = (gain) => {
+  let remaining = Math.max(0, Number(gain) || 0);
+  let tax = 0;
+  for (const [limit, rate] of [[5000000, 0.15], [5000000, 0.175], [20000000, 0.20], [Infinity, 0.225]]) {
+    const taxable = Math.min(remaining, limit);
+    tax += taxable * rate;
+    remaining -= taxable;
+    if (remaining <= 0) break;
+  }
+  return Math.round((tax + Number.EPSILON) * 100) / 100;
+};
 
 const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) => {
   const [analysis, setAnalysis] = useState(null);
@@ -58,19 +69,36 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
   const hasItbiEstimate = isBeloHorizonteSelected;
   const registrationCost = calculateRegistrationCost(auctionPrice, '5%');
   const appraisalValue = result?.subject?.appraisal_value ?? property.avaliacao ?? property.appraisal_value;
+  const renovationCost = auctionPrice == null ? null : Number(auctionPrice) * 0.05;
+  const saleBrokerage = appraisalValue == null ? null : Number(appraisalValue) * 0.05;
+  const incomeTaxBaseReady = appraisalValue != null && auctionPrice != null && (!hasItbiEstimate || registrationCost != null);
+  const incomeTaxBase = incomeTaxBaseReady ? Math.max(0, Number(appraisalValue)
+    - Number(auctionPrice)
+    - (hasItbiEstimate ? Number(auctionPrice) * 0.03 : 0)
+    - (hasItbiEstimate ? registrationCost : 0)
+    - renovationCost
+    - saleBrokerage) : null;
+  const incomeTax = incomeTaxBase == null ? null : capitalGainsTax(incomeTaxBase);
   const financialDebits = [
+    { label: 'Valor do lance', amount: auctionPrice == null ? null : Number(auctionPrice) },
     hasItbiEstimate && { label: 'ITBI (3% sobre o valor do lance)', amount: auctionPrice == null ? null : Number(auctionPrice) * 0.03 },
     hasAuctioneerFee && { label: 'Comissão do leiloeiro (5% do valor do lance)', amount: Number(auctionPrice) * 0.05 },
     hasItbiEstimate && { label: 'Registro em cartório (Tabela MG 2026, item 5.e; ISSQN 5%)', amount: registrationCost },
+    { label: 'Reforma (estimativa de 5% do lance; dedutível com comprovação)', amount: renovationCost },
+    { label: 'Desocupação', amount: 5000 },
+    { label: 'Corretagem na venda (5% do valor de avaliação)', amount: saleBrokerage },
   ].filter(Boolean);
-  const knownDebitsTotal = financialDebits.reduce((total, debit) => total + (Number.isFinite(debit.amount) ? debit.amount : 0), 0);
-  const hasPendingDebit = financialDebits.some((debit) => debit.amount == null);
+  const knownDebitsTotal = financialDebits.reduce((total, debit) => total + (Number.isFinite(debit.amount) ? debit.amount : 0), 0)
+    + (Number.isFinite(incomeTax) ? incomeTax : 0);
+  const hasPendingDebit = financialDebits.some((debit) => debit.amount == null) || incomeTax == null;
   const financialStatement = <section className="analysis-financial-statement" aria-label="Extrato financeiro">
     <h3>Extrato financeiro</h3>
     <div className="analysis-financial-line is-credit"><span>Valor de avaliação Caixa</span><strong>{money(appraisalValue)}</strong></div>
     {financialDebits.map((debit) => <div className="analysis-financial-line is-debit" key={debit.label}>
       <span>{debit.label}</span><strong>{debit.amount == null ? 'Aguardando valor do lance' : money(-debit.amount)}</strong>
     </div>)}
+    <div className="analysis-financial-line is-tax-base"><span>Base estimada do ganho de capital (avaliação menos lance, ITBI, registro, reforma e corretagem)</span><strong>{money(incomeTaxBase)}</strong></div>
+    <div className="analysis-financial-line is-debit"><span>Imposto de renda estimado sobre ganho de capital (reforma deduzida mediante comprovação)</span><strong>{incomeTax == null ? 'Aguardando valores para cálculo' : money(-incomeTax)}</strong></div>
     <div className="analysis-financial-line is-balance"><span>Saldo provisório após despesas listadas</span><strong>{appraisalValue == null ? 'Aguardando avaliação Caixa' : money(Number(appraisalValue) - knownDebitsTotal)}</strong></div>
     {hasPendingDebit && <small>O saldo não inclui despesas cujo valor do lance ainda não está disponível.</small>}
   </section>;
