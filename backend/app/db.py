@@ -13,7 +13,7 @@ except ImportError:
 
 MONGO_DETAILS = os.getenv("MONGO_DETAILS", "mongodb://localhost:27017")
 MONGO_DETAILS_CONFIGURED = bool(os.getenv("MONGO_DETAILS"))
-DATABASE_NAME = os.getenv("DB_NAME", "real_estate_auctions")
+DATABASE_NAME = os.getenv("DB_NAME", "agregador-leilao")
 MONGO_CLIENT_CONFIG_ERROR = None
 try:
     client = AsyncIOMotorClient(MONGO_DETAILS, serverSelectionTimeoutMS=5000)

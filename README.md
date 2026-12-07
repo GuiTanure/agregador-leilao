@@ -82,7 +82,7 @@ Para usar outra conexão, defina a variável `MONGO_DETAILS` antes de iniciar a 
 $env:MONGO_DETAILS = "mongodb://usuario:senha@host:27017"
 ```
 
-O banco utilizado é `real_estate_auctions` e a coleção é `properties`.
+O backend usa o banco `agregador-leilao` e cria as coleções e índices necessários ao iniciar.
 
 ### Executar a API
 
