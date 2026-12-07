@@ -1,14 +1,15 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from decimal import Decimal
 
 from bson.decimal128 import Decimal128
-from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app import db
 from app.services.itbi_importer import ITBIImporter
+from app.services.property_service import decimal128
 
 router = APIRouter(prefix="/api", tags=["market-analysis"])
 _analysis_start_lock = asyncio.Lock()
@@ -81,18 +82,72 @@ async def save_property_financial_data(property_id: str, payload: PropertyFinanc
 
 
 @router.post("/imovel/{property_id}/analise", status_code=status.HTTP_202_ACCEPTED)
-async def start_property_analysis(property_id: str):
+async def start_property_analysis(property_id: str, force_refresh: bool = Query(False)):
     normalized_id = "".join(character for character in property_id if character.isdigit())
     if not normalized_id:
         raise HTTPException(status_code=400, detail="Número do imóvel inválido.")
-    if await db.properties_collection.find_one({"_id": normalized_id}) is None:
+    property_doc = await db.properties_collection.find_one({"_id": normalized_id})
+    if property_doc is None:
         raise HTTPException(status_code=404, detail="Imóvel ainda não está salvo no MongoDB. Carregue a listagem e tente novamente.")
 
     async with _analysis_start_lock:
+        # A normal open should keep showing the saved estimate even if a
+        # background refresh is queued or stuck. Only ITBI details bypass cache.
+        if not force_refresh:
+            cached = None
+            cached_id = property_doc.get("market_analysis_id")
+            if cached_id:
+                cached = await db.market_analyses_collection.find_one({
+                    "_id": cached_id, "property_id": normalized_id,
+                    "status": "completed", "result": {"$exists": True},
+                })
+            if cached:
+                cached_result = cached.get("result") or {}
+                weighted_value = (cached_result.get("estimated_value") or {}).get("weighted")
+                await db.properties_collection.update_one({"_id": normalized_id}, {"$set": {
+                    "market_estimated_value": decimal128(weighted_value),
+                    "market_analysis_id": cached["_id"],
+                    "market_analysis_updated_at": cached.get("completed_at") or _now(),
+                }})
+                return {
+                    "analysis_id": cached["_id"], "status": "completed",
+                    "progress": "Análise carregada do MongoDB", "result": cached_result,
+                    "cached": True,
+                }
+            stored_value = property_doc.get("market_estimated_value")
+            if isinstance(stored_value, Decimal128):
+                stored_value = str(stored_value.to_decimal())
+            elif stored_value is not None:
+                stored_value = str(stored_value)
+            if stored_value is not None:
+                return {
+                    "analysis_id": property_doc.get("market_analysis_id"),
+                    "status": "completed", "progress": "Estimativa carregada do imóvel no MongoDB",
+                    "cached": True, "estimate_only": True,
+                    "result": {
+                        "estimated_value": {"weighted": stored_value},
+                        "primary_geographic_group": "cached_property_value",
+                    },
+                }
+
         existing = await db.market_analyses_collection.find_one({
             "property_id": normalized_id,
             "status": {"$in": ["queued", "running"]},
         }, sort=[("created_at", -1)])
+        if existing and existing.get("status") == "running":
+            stale_before = _now() - timedelta(minutes=10)
+            # Retire abandoned work so a refresh can enqueue a fresh job.
+            # The timestamp condition prevents racing a worker that reclaimed it.
+            retired = await db.market_analyses_collection.update_one({
+                "_id": existing["_id"], "status": "running",
+                "updated_at": {"$lt": stale_before},
+            }, {"$set": {
+                "status": "failed", "progress": "Trabalho anterior interrompido; iniciando novamente",
+                "error": "O processamento anterior ficou sem atualizações por mais de 10 minutos.",
+                "completed_at": _now(), "updated_at": _now(),
+            }})
+            if retired.modified_count:
+                existing = None
         if existing:
             return {"analysis_id": existing["_id"], "status": existing["status"], "progress": existing.get("progress"), "reused": True}
 

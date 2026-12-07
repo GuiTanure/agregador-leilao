@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getITBIImportStatus, getMarketAnalysis, getPropertyFinancialData, savePropertyFinancialData, startITBIImport, startMarketAnalysis } from '../services/api';
 import { calculateRegistrationCost } from '../utils/registrationCost';
@@ -54,35 +54,47 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     return () => { cancelled = true; };
   }, [property.id]);
 
+  const runMarketAnalysis = useCallback(async (forceRefresh = false, isCancelled = () => false) => {
+    let timer;
+    const startedAt = Date.now();
+    const maxWaitMs = 15 * 60 * 1000;
+    const wait = (ms) => new Promise((resolve) => { timer = window.setTimeout(resolve, ms); });
+    setLoading(true);
+    setError('');
+    try {
+      let current = await startMarketAnalysis(property.id, forceRefresh);
+      if (isCancelled()) return;
+      const analysisId = current.analysis_id;
+      if (current.status !== 'completed' && current.status !== 'failed') {
+        setAnalysis(current);
+        current = await getMarketAnalysis(analysisId);
+      }
+      while (current.status === 'queued' || current.status === 'running') {
+        if (isCancelled()) return;
+        if (Date.now() - startedAt >= maxWaitMs) {
+          throw new Error('A análise ainda não terminou após 15 minutos. Verifique o worker e tente novamente.');
+        }
+        setAnalysis(current);
+        await wait(1200);
+        current = await getMarketAnalysis(analysisId);
+      }
+      if (isCancelled()) return;
+      setAnalysis(current);
+      if (current.status === 'failed') setError(current.error || 'A análise falhou.');
+    } catch (requestError) {
+      if (!isCancelled()) setError(requestError.message || 'Não foi possível iniciar a análise.');
+    } finally {
+      if (!isCancelled()) setLoading(false);
+      window.clearTimeout(timer);
+    }
+  }, [property.id]);
+
   useEffect(() => {
     if (financialDataStatus !== 'ready') return undefined;
     let cancelled = false;
-    let timer;
-    const wait = (ms) => new Promise((resolve) => { timer = window.setTimeout(resolve, ms); });
-
-    const load = async () => {
-      try {
-        const job = await startMarketAnalysis(property.id);
-        let current = await getMarketAnalysis(job.analysis_id);
-        while (current.status === 'queued' || current.status === 'running') {
-          if (cancelled) return;
-          setAnalysis(current);
-          await wait(1200);
-          current = await getMarketAnalysis(job.analysis_id);
-        }
-        if (cancelled) return;
-        setAnalysis(current);
-        if (current.status === 'failed') setError(current.error || 'A análise falhou.');
-      } catch (requestError) {
-        if (!cancelled) setError(requestError.message || 'Não foi possível iniciar a análise.');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    load();
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [property.id, financialDataStatus]);
+    runMarketAnalysis(false, () => cancelled);
+    return () => { cancelled = true; };
+  }, [financialDataStatus, runMarketAnalysis]);
 
   const saveMissingFinancialData = async (event) => {
     event.preventDefault();
@@ -117,6 +129,12 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
       setFinancialDataError(requestError.message || 'Não foi possível carregar os dados financeiros do imóvel.');
       setFinancialDataStatus('error');
     }
+  };
+
+  const refreshITBIAnalysis = () => {
+    setView('itbi-details');
+    setAnalysis(null);
+    runMarketAnalysis(true);
   };
 
   useEffect(() => {
@@ -234,9 +252,9 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
           {view === 'summary' ? <section className="analysis-viability-card">
             <strong>Viabilidade financeira: x%</strong>
             <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
-          </section> : <>
+          </section> : view === 'financial-details' ? <>
             {financialStatement}
-          </>}
+          </> : null}
         </div>}
 
         {result && (
@@ -248,7 +266,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
                   <strong>{money(result.estimated_value?.weighted)}</strong>
                 </div>
                 {!result.primary_geographic_group && <p className="analysis-empty" role="status">Dados insuficientes para estimar o valor de mercado com confiabilidade.</p>}
-                <button type="button" className="analysis-refresh" onClick={() => setView('itbi-details')}>Detalhes do ITBI</button>
+                <button type="button" className="analysis-refresh" onClick={refreshITBIAnalysis}>Detalhes do ITBI</button>
               </section>
               <section className="analysis-viability-card">
                 <strong>Viabilidade financeira: x%</strong>

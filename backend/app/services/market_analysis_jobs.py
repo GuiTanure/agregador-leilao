@@ -5,6 +5,7 @@ import logging
 from app import db
 from app.services.itbi_importer import ITBIImporter
 from app.services.market_valuation import MarketValuationService
+from app.services.property_service import decimal128
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,12 @@ async def run_analysis_job(job: dict):
         importer_summary = await _importer().import_required(progress=update_progress)
         await update_progress("Selecionando transações comparáveis e calculando estimativas")
         result = await valuation.analyze(subject, importer_summary)
+        weighted_value = (result.get("estimated_value") or {}).get("weighted")
+        await db.properties_collection.update_one({"_id": job["property_id"]}, {"$set": {
+            "market_estimated_value": decimal128(weighted_value),
+            "market_analysis_id": analysis_id,
+            "market_analysis_updated_at": _now(),
+        }})
         await analyses.update_one({"_id": analysis_id, "status": "running"}, {"$set": {
             "status": "completed", "progress": "Análise concluída", "result": result,
             "completed_at": _now(), "updated_at": _now(), "error": None,

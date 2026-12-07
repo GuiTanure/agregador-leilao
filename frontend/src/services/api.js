@@ -1,7 +1,8 @@
 const API_BASE_URL = '/api';
 
-export const startMarketAnalysis = async (propertyId) => {
-  const response = await fetch(`${API_BASE_URL}/imovel/${encodeURIComponent(propertyId)}/analise`, { method: 'POST' });
+export const startMarketAnalysis = async (propertyId, forceRefresh = false) => {
+  const refreshQuery = forceRefresh ? '?force_refresh=true' : '';
+  const response = await fetch(`${API_BASE_URL}/imovel/${encodeURIComponent(propertyId)}/analise${refreshQuery}`, { method: 'POST' });
   if (!response.ok) throw new Error('Não foi possível iniciar a análise de mercado.');
   return response.json();
 };
