@@ -1,0 +1,239 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { getITBIImportStatus, getMarketAnalysis, startITBIImport, startMarketAnalysis } from '../services/api';
+import { calculateRegistrationCost } from '../utils/registrationCost';
+
+const money = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const number = (value, digits = 2) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: digits });
+const date = (value) => value ? new Date(value).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '—';
+
+const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) => {
+  const [analysis, setAnalysis] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [sortBy, setSortBy] = useState('similarity');
+  const [importStatus, setImportStatus] = useState('');
+  const [view, setView] = useState('summary');
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer;
+    const wait = (ms) => new Promise((resolve) => { timer = window.setTimeout(resolve, ms); });
+
+    const load = async () => {
+      try {
+        const job = await startMarketAnalysis(property.id);
+        let current = await getMarketAnalysis(job.analysis_id);
+        while (current.status === 'queued' || current.status === 'running') {
+          if (cancelled) return;
+          setAnalysis(current);
+          await wait(1200);
+          current = await getMarketAnalysis(job.analysis_id);
+        }
+        if (cancelled) return;
+        setAnalysis(current);
+        if (current.status === 'failed') setError(current.error || 'A análise falhou.');
+      } catch (requestError) {
+        if (!cancelled) setError(requestError.message || 'Não foi possível iniciar a análise.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    load();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [property.id]);
+
+  useEffect(() => {
+    const closeOnEscape = (event) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
+
+  const result = analysis?.result;
+  const normalize = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const modality = normalize(result?.subject?.auction_modality || property.modalidade || property.modality);
+  const auctionPrice = result?.subject?.auction_price ?? property.preco ?? property.minimum_sale_value;
+  const hasAuctioneerFee = (/\bsfi\b/.test(modality) || modality.includes('licitacao aberta')) && auctionPrice != null;
+  const hasItbiEstimate = isBeloHorizonteSelected;
+  const registrationCost = calculateRegistrationCost(auctionPrice, '5%');
+  const appraisalValue = result?.subject?.appraisal_value ?? property.avaliacao ?? property.appraisal_value;
+  const financialDebits = [
+    hasItbiEstimate && { label: 'ITBI (3% sobre o valor do lance)', amount: auctionPrice == null ? null : Number(auctionPrice) * 0.03 },
+    hasAuctioneerFee && { label: 'Comissão do leiloeiro (5% do valor do lance)', amount: Number(auctionPrice) * 0.05 },
+    hasItbiEstimate && { label: 'Registro em cartório (Tabela MG 2026, item 5.e; ISSQN 5%)', amount: registrationCost },
+  ].filter(Boolean);
+  const knownDebitsTotal = financialDebits.reduce((total, debit) => total + (Number.isFinite(debit.amount) ? debit.amount : 0), 0);
+  const hasPendingDebit = financialDebits.some((debit) => debit.amount == null);
+  const financialStatement = <section className="analysis-financial-statement" aria-label="Extrato financeiro">
+    <h3>Extrato financeiro</h3>
+    <div className="analysis-financial-line is-credit"><span>Valor de avaliação Caixa</span><strong>{money(appraisalValue)}</strong></div>
+    {financialDebits.map((debit) => <div className="analysis-financial-line is-debit" key={debit.label}>
+      <span>{debit.label}</span><strong>{debit.amount == null ? 'Aguardando valor do lance' : money(-debit.amount)}</strong>
+    </div>)}
+    <div className="analysis-financial-line is-balance"><span>Saldo provisório após despesas listadas</span><strong>{appraisalValue == null ? 'Aguardando avaliação Caixa' : money(Number(appraisalValue) - knownDebitsTotal)}</strong></div>
+    {hasPendingDebit && <small>O saldo não inclui despesas cujo valor do lance ainda não está disponível.</small>}
+  </section>;
+  const comparables = useMemo(() => {
+    const items = [...(result?.comparables || [])];
+    if (sortBy === 'distance') items.sort((a, b) => (a.distance_km ?? Infinity) - (b.distance_km ?? Infinity));
+    else if (sortBy === 'date') items.sort((a, b) => String(b.transaction_date || '').localeCompare(String(a.transaction_date || '')));
+    else if (sortBy === 'weight') items.sort((a, b) => Number(b.normalized_weight) - Number(a.normalized_weight));
+    else items.sort((a, b) => Number(b.similarity_score) - Number(a.similarity_score));
+    return items;
+  }, [result, sortBy]);
+
+  const updateITBI = async () => {
+    setImportStatus('Iniciando atualização incremental…');
+    try {
+      await startITBIImport();
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        const status = await getITBIImportStatus();
+        const running = status.running || status.resources?.some((resource) => resource.status === 'running');
+        if (!running) {
+          const failed = status.resources?.find((resource) => resource.status === 'failed');
+          setImportStatus(failed ? `Importação falhou: ${failed.error || 'erro na fonte'}` : 'Atualização do ITBI concluída. Feche e abra a análise para recalcular.');
+          return;
+        }
+        const active = status.resources?.find((resource) => resource.status === 'running');
+        setImportStatus(active ? `Importando ${active.resource_name || active.reference_month || 'recurso'}…` : 'Atualizando base pública…');
+      }
+      setImportStatus('A importação continua em andamento; consulte o status novamente em instantes.');
+    } catch (requestError) {
+      setImportStatus(requestError.message || 'Falha ao atualizar o ITBI.');
+    }
+  };
+
+  return createPortal(
+    <div className="history-overlay analysis-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="history-dialog analysis-dialog" role="dialog" aria-modal="true" aria-labelledby={`analysis-title-${property.id}`}>
+        <header className="history-header">
+          <div><h2 id={`analysis-title-${property.id}`}>Análise de mercado</h2><p className="analysis-subtitle">Transações efetivas do ITBI de Belo Horizonte</p></div>
+          <button type="button" className="history-close" aria-label={view !== 'summary' ? 'Voltar para a análise' : 'Fechar análise'} onClick={view !== 'summary' ? () => setView('summary') : onClose}>×</button>
+        </header>
+
+        {(loading || analysis?.status === 'running' || analysis?.status === 'queued') && (
+          <div className="analysis-progress" role="status"><span className="analysis-spinner" />
+            <div><strong>{analysis?.progress || 'Iniciando análise…'}</strong><p>O processamento ocorre no backend. Você pode aguardar nesta janela.</p></div>
+          </div>
+        )}
+        {error && <p className="history-state history-error" role="alert">{error}</p>}
+        {!result && <div className="analysis-content">
+          {view === 'summary' ? <section className="analysis-viability-card">
+            <strong>Viabilidade financeira: x%</strong>
+            <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
+          </section> : <>
+            <button type="button" className="analysis-refresh" onClick={() => setView('summary')}>Voltar para a análise</button>
+            {financialStatement}
+          </>}
+        </div>}
+
+        {result && (
+          <div className="analysis-content">
+            {view === 'summary' ? <>
+              <section className="analysis-result-card">
+                <div className="analysis-result-main">
+                  <span>Estimativa de mercado pela média ponderada</span>
+                  <strong>{money(result.estimated_value?.weighted)}</strong>
+                </div>
+                {!result.primary_geographic_group && <p className="analysis-empty" role="status">Dados insuficientes para estimar o valor de mercado com confiabilidade.</p>}
+                <button type="button" className="analysis-refresh" onClick={() => setView('itbi-details')}>Detalhes do ITBI</button>
+              </section>
+              <section className="analysis-viability-card">
+                <strong>Viabilidade financeira: x%</strong>
+                <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
+              </section>
+            </> : view === 'financial-details' ? <>
+              <button type="button" className="analysis-refresh" onClick={() => setView('summary')}>Voltar para a análise</button>
+              {financialStatement}
+            </> : <>
+            <button type="button" className="analysis-refresh" onClick={() => setView('summary')}>Voltar para a análise</button>
+            <section className="analysis-summary analysis-summary-primary">
+              <div><span>Estimativa de mercado pela média ponderada</span><strong>{money(result.estimated_value?.weighted)}</strong><small>{result.primary_geographic_group || 'Sem grupo geográfico suficiente'} · {result.statistics?.count || 0} comparáveis · confiabilidade {result.confidence?.level || 'baixa'}</small></div>
+              <div><span>Preço ponderado por m²</span><strong>{money(result.estimated_value?.weighted_price_per_sqm)}</strong><small>Pesos por similaridade, normalizados</small></div>
+              <div><span>Faixa estimada</span><strong>{money(result.estimated_value?.range?.low)} – {money(result.estimated_value?.range?.high)}</strong><small>Percentis 10 a 90 do grupo principal</small></div>
+            </section>
+            {!result.primary_geographic_group && <p className="analysis-empty" role="status">Dados insuficientes para estimar o valor de mercado com confiabilidade. A amostra geral aparece apenas como referência e não entra na estimativa principal.</p>}
+
+            <section className="analysis-section analysis-geographic-groups">
+              <h3>Amostras por nível geográfico</h3>
+              <div className="analysis-group-grid">{Object.entries(result.criteria?.geographic_groups || {}).map(([key, group]) => <article className={key === result.primary_geographic_group ? 'analysis-group-card is-primary' : 'analysis-group-card'} key={key}>
+                <strong>{({same_neighborhood: 'Mesmo bairro', nearby: 'Bairros próximos na mesma regional', expanded_region: 'Região ampliada na mesma regional', city_reference: 'Mesma regional · referência'})[key] || key}</strong>
+                <span>{group.count} transações · {group.distinct_buildings} edifícios</span>
+                <span>Ponderado: {money(group.weighted_estimated_value)}</span>
+                <span>Mediana: {money(group.median_estimated_value)}</span>
+                <span>Distância média: {group.average_distance_km == null ? 'indisponível' : `${number(group.average_distance_km)} km`}</span>
+                <span>Janela: {group.transaction_period_years} anos · confiança {group.quality?.level}</span>
+                {group.search_status === 'not_searched_local_sample_sufficient' && <small>Amostra do mesmo bairro suficiente; expansão não foi necessária.</small>}
+                {key === 'city_reference' && <small>Não participa da estimativa principal.</small>}
+              </article>)}</div>
+            </section>
+
+            <section className="analysis-subject">
+              <div><strong>Imóvel analisado</strong><p>{result.subject?.address || 'Endereço não informado'} · {result.subject?.neighborhood || 'Bairro não informado'}</p></div>
+              <div><strong>Área usada</strong><p>{result.subject?.private_area ? `${number(result.subject.private_area)} m² privativos` : 'Área privativa indisponível'}</p></div>
+              <div><strong>Avaliação Caixa</strong><p>{money(result.subject?.appraisal_value)}</p></div>
+              <div><strong>Preço do leilão</strong><p>{money(result.subject?.auction_price)}</p></div>
+              <div><strong>Comparáveis</strong><p>{result.statistics?.count || 0} transações válidas · janela de {result.statistics?.transaction_period_years || '—'} anos</p></div>
+              <span className={`analysis-confidence confidence-${result.confidence?.level || 'baixa'}`}>Confiabilidade {result.confidence?.level || 'baixa'}</span>
+            </section>
+
+            <div className="analysis-stat-grid">
+              <div><span>Valor declarado médio dos comparáveis</span><strong>{money(result.statistics?.mean_comparable_declared_value)}</strong><small>Preço total médio das transações selecionadas</small></div>
+              <div><span>Valor declarado ponderado dos comparáveis</span><strong>{money(result.statistics?.weighted_comparable_declared_value)}</strong><small>Não é a estimativa do imóvel; as áreas dos comparáveis variam</small></div>
+              <div><span>Média por m²</span><strong>{money(result.statistics?.mean_price_per_sqm)}</strong></div>
+              <div><span>Mediana por m²</span><strong>{money(result.statistics?.median_price_per_sqm)}</strong></div>
+              <div><span>Menor por m²</span><strong>{money(result.statistics?.min_price_per_sqm)}</strong></div>
+              <div><span>Maior por m²</span><strong>{money(result.statistics?.max_price_per_sqm)}</strong></div>
+              <div><span>Desvio padrão por m²</span><strong>{money(result.statistics?.standard_deviation_price_per_sqm)}</strong></div>
+            </div>
+
+            <section className="analysis-section">
+              <div className="analysis-section-heading"><h3>Transações usadas na estimativa principal</h3>
+                <label>Ordenar por <select value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="similarity">Maior similaridade</option><option value="distance">Menor distância</option><option value="date">Data mais recente</option><option value="weight">Maior peso</option></select></label>
+              </div>
+              {comparables.length ? <div className="history-table-wrap"><table className="history-table analysis-table">
+                <thead><tr><th>Endereço / edifício</th><th>Bairro</th><th>Data</th><th>Área</th><th>Valor declarado</th><th>Base de cálculo</th><th>Distância</th><th>Similaridade</th><th>Peso</th><th>Valor/m²</th></tr></thead>
+                <tbody>{comparables.map((item) => <tr key={item.fingerprint}>
+                  <td>{item.address || '—'}<small className="analysis-building-id">{item.building_id}</small></td><td>{item.neighborhood || '—'}<span className="analysis-zone-badge">{({same_neighborhood: 'Mesmo bairro', nearby: 'Próximo', expanded_region: 'Região ampliada'})[item.geographic_tier] || 'Referência'}</span></td>
+                  <td>{date(item.transaction_date)}</td><td>{number(item.area_sqm)} m²</td><td>{money(item.declared_value)}</td><td>{money(item.tax_base_value)}</td><td>{item.distance_km == null ? '—' : `${number(item.distance_km)} km`}</td><td>{number(item.similarity_score, 1)}/100<details><summary>Fatores</summary><ul>{Object.entries(item.similarity_components || {}).map(([key, score]) => <li key={key}>{key}: {number(Number(score) * 100, 1)}% × {number(Number(item.effective_similarity_weights?.[key]) * 100, 1)}%</li>)}</ul></details></td><td>{number(Number(item.normalized_weight) * 100, 2)}%</td><td>{money(item.price_per_sqm)}</td>
+                </tr>)}</tbody>
+              </table></div> : <p className="analysis-empty">Não foram encontrados comparáveis válidos para esta área, tipo e região.</p>}
+            </section>
+
+            {!!result.reference_comparables?.length && <details className="analysis-details"><summary>Outros bairros da mesma regional — referência ({result.criteria?.geographic_groups?.city_reference?.count || 0})</summary>
+              <p>Estes registros pertencem ao mesmo grupo regional, mas não entram na estimativa principal porque a proximidade geográfica não foi comprovada.</p>
+              <div className="history-table-wrap"><table className="history-table analysis-table"><thead><tr><th>Endereço</th><th>Bairro</th><th>Data</th><th>Área</th><th>Declarado</th><th>Preço/m²</th><th>Similaridade</th></tr></thead>
+                <tbody>{result.reference_comparables.map((item) => <tr key={item.fingerprint}><td>{item.address || '—'}</td><td>{item.neighborhood || '—'}</td><td>{date(item.transaction_date)}</td><td>{number(item.area_sqm)} m²</td><td>{money(item.declared_value)}</td><td>{money(item.price_per_sqm)}</td><td>{number(item.similarity_score, 1)}/100</td></tr>)}</tbody>
+              </table></div>
+            </details>}
+
+            <details className="analysis-details" open><summary>Como a estimativa foi calculada</summary>
+              <p><strong>Seleção:</strong> tipo {result.criteria?.property_type || 'não identificado'}; bairro primeiro, faixas progressivas de área ±20%, ±30%, ±40%; janela de {result.statistics?.transaction_period_years || '—'} anos; até {result.criteria?.max_comparables_per_group || 20} transações por grupo.</p>
+              <p><strong>Regional:</strong> {result.criteria?.regional_code ? `${result.criteria.regional_code} · ${result.criteria.regional_name}` : 'não identificada'}; {result.criteria?.regional_filter_explanation}</p>
+              <p><strong>Geografia:</strong> {result.criteria?.expansion_explanation} Grupo principal: {result.primary_geographic_group || 'nenhum; dados insuficientes'}.</p>
+              <p><strong>Pontuação:</strong> localização {result.criteria?.similarity_weights?.location}%, área {result.criteria?.similarity_weights?.area}%, recência {result.criteria?.similarity_weights?.recency}%, construção {result.criteria?.similarity_weights?.construction}%. Pesos de campos ausentes são redistribuídos entre os disponíveis.</p>
+              <p><strong>Concentração:</strong> {result.criteria?.building_weight_policy}</p>
+              <p><strong>Fórmula:</strong> {result.criteria?.weighting_formula}</p>
+              <p><strong>Média ponderada:</strong> {money(result.statistics?.weighted_price_per_sqm)}/m² × {number(result.subject?.private_area)} m² = {money(result.estimated_value?.weighted)}. Os valores declarados totais dos comparáveis ({money(result.statistics?.mean_comparable_declared_value)} em média) não são a estimativa do imóvel, pois os comparáveis têm áreas diferentes. A mediana ({money(result.estimated_value?.by_median)}) e a média simples ({money(result.estimated_value?.by_mean)}) são indicadores secundários.</p>
+              <p><strong>Dados:</strong> {result.criteria?.candidates_found || 0} registros consultados; {result.criteria?.valid_comparables_used || 0} usados. Descartes: {JSON.stringify(result.criteria?.discarded_by_reason || {})}.</p>
+              {result.criteria?.discarded_examples?.length > 0 && <div className="analysis-exclusions"><strong>Exemplos de descartes (até 100):</strong><ul>{result.criteria.discarded_examples.slice(0, 100).map((item, index) => <li key={`${item.address}-${index}`}>{item.address || 'Endereço indisponível'} · {item.neighborhood || 'bairro não informado'} · {date(item.transaction_date)} — {item.reason}</li>)}</ul></div>}
+              <p><strong>Confiança {result.confidence?.level}:</strong> {result.confidence?.basis}</p>
+              <p><strong>Campos ausentes na Caixa:</strong> {result.missing_characteristics?.length ? result.missing_characteristics.join(', ') : 'nenhum dos campos principais'}.</p>
+              {(result.limitations || []).map((limitation) => <p key={limitation}>• {limitation}</p>)}
+              <p><strong>Geocodificação:</strong> {result.criteria?.geocoding?.explanation} Endereços sem coordenadas confiáveis não entram nos grupos de proximidade. Dados © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>.</p>
+              <p><strong>Base ITBI atualizada:</strong> {date(result.data_updated_at)}. Valores nominais, sem correção monetária; a data representa quitação do ITBI, não necessariamente a negociação.</p>
+            </details>
+            {result.comparables?.some((item) => item.tax_base_value != null) && <p className="analysis-tax-note">O valor base de cálculo aparece em coluna separada e não entra no cálculo da estimativa.</p>}
+            <button type="button" className="analysis-refresh" onClick={updateITBI}>Atualizar dados públicos do ITBI</button>
+            {importStatus && <p className="analysis-import-status" role="status">{importStatus}</p>}
+            </>}
+          </div>
+        )}
+      </section>
+    </div>, document.body,
+  );
+};
+
+export default MarketAnalysisDialog;

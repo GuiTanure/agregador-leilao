@@ -8,6 +8,8 @@ const emptyOptions = { states: [], cities: [], propertyTypes: [], auctionTypes: 
 
 const Dashboard = () => {
   const [filters, setFilters] = useState({ state: 'MG', city: 'belo-horizonte' });
+  const normalizedCityFilter = String(filters.city || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const isBeloHorizonteSelected = normalizedCityFilter.includes('belo horizonte') || normalizedCityFilter === 'bh';
   const [filterOptions, setFilterOptions] = useState(emptyOptions);
   const [result, setResult] = useState({ properties: [], total: 0, page: 1, pageSize: 20 });
   const [loading, setLoading] = useState(false);
@@ -54,7 +56,7 @@ const Dashboard = () => {
       <main className="content-area">
         <div className="content-header"><div><h2>Imóveis encontrados</h2><span className="result-count">{result.total.toLocaleString('pt-BR')} oportunidades</span></div></div>
         {error && <p className="error-message">{error}</p>}
-        {loading ? <p className="loading-message">Carregando imóveis...</p> : <PropertyGrid properties={result.properties} />}
+        {loading ? <p className="loading-message">Carregando imóveis...</p> : <PropertyGrid properties={result.properties} isBeloHorizonteSelected={isBeloHorizonteSelected} />}
         <Pagination
           currentPage={result.page}
           totalPages={Math.max(1, Math.ceil(result.total / result.pageSize))}

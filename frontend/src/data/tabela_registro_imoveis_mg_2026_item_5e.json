@@ -1,0 +1,518 @@
+{
+  "jurisdicao": "Minas Gerais",
+  "ano": 2026,
+  "vigencia": {
+    "inicio": "2026-01-01",
+    "fim": "2026-12-31"
+  },
+  "tabela": 4,
+  "item": "5.e",
+  "descricao": "Registro de escritura pública, instrumento particular e título judicial com conteúdo financeiro",
+  "moeda": "BRL",
+  "aliquotas_issqn": [
+    0,
+    2,
+    3,
+    4,
+    5
+  ],
+  "faixas": [
+    {
+      "minimo_exclusivo": 0,
+      "maximo_inclusivo": 1400,
+      "emolumentos": 159.2,
+      "tfj": 61.35,
+      "issqn": {
+        "0%": 0,
+        "2%": 2.96,
+        "3%": 4.44,
+        "4%": 5.92,
+        "5%": 7.4
+      },
+      "total": {
+        "0%": 220.55,
+        "2%": 223.51,
+        "3%": 224.99,
+        "4%": 226.47,
+        "5%": 227.95
+      }
+    },
+    {
+      "minimo_exclusivo": 1400,
+      "maximo_inclusivo": 2720,
+      "emolumentos": 259.68,
+      "tfj": 100.08,
+      "issqn": {
+        "0%": 0,
+        "2%": 4.83,
+        "3%": 7.24,
+        "4%": 9.66,
+        "5%": 12.08
+      },
+      "total": {
+        "0%": 359.76,
+        "2%": 364.59,
+        "3%": 367,
+        "4%": 369.42,
+        "5%": 371.84
+      }
+    },
+    {
+      "minimo_exclusivo": 2720,
+      "maximo_inclusivo": 5440,
+      "emolumentos": 376.34,
+      "tfj": 145.01,
+      "issqn": {
+        "0%": 0,
+        "2%": 7,
+        "3%": 10.5,
+        "4%": 14,
+        "5%": 17.5
+      },
+      "total": {
+        "0%": 521.35,
+        "2%": 528.35,
+        "3%": 531.85,
+        "4%": 535.35,
+        "5%": 538.85
+      }
+    },
+    {
+      "minimo_exclusivo": 5440,
+      "maximo_inclusivo": 7000,
+      "emolumentos": 520.99,
+      "tfj": 200.76,
+      "issqn": {
+        "0%": 0,
+        "2%": 9.69,
+        "3%": 14.54,
+        "4%": 19.38,
+        "5%": 24.23
+      },
+      "total": {
+        "0%": 721.75,
+        "2%": 731.44,
+        "3%": 736.29,
+        "4%": 741.13,
+        "5%": 745.98
+      }
+    },
+    {
+      "minimo_exclusivo": 7000,
+      "maximo_inclusivo": 14000,
+      "emolumentos": 694.78,
+      "tfj": 267.69,
+      "issqn": {
+        "0%": 0,
+        "2%": 12.92,
+        "3%": 19.38,
+        "4%": 25.85,
+        "5%": 32.31
+      },
+      "total": {
+        "0%": 962.47,
+        "2%": 975.39,
+        "3%": 981.85,
+        "4%": 988.32,
+        "5%": 994.78
+      }
+    },
+    {
+      "minimo_exclusivo": 14000,
+      "maximo_inclusivo": 28000,
+      "emolumentos": 897.58,
+      "tfj": 345.89,
+      "issqn": {
+        "0%": 0,
+        "2%": 16.7,
+        "3%": 25.04,
+        "4%": 33.39,
+        "5%": 41.74
+      },
+      "total": {
+        "0%": 1243.47,
+        "2%": 1260.17,
+        "3%": 1268.51,
+        "4%": 1276.86,
+        "5%": 1285.21
+      }
+    },
+    {
+      "minimo_exclusivo": 28000,
+      "maximo_inclusivo": 42000,
+      "emolumentos": 1129.02,
+      "tfj": 435.05,
+      "issqn": {
+        "0%": 0,
+        "2%": 21,
+        "3%": 31.5,
+        "4%": 42,
+        "5%": 52.5
+      },
+      "total": {
+        "0%": 1564.07,
+        "2%": 1585.07,
+        "3%": 1595.57,
+        "4%": 1606.07,
+        "5%": 1616.57
+      }
+    },
+    {
+      "minimo_exclusivo": 42000,
+      "maximo_inclusivo": 56000,
+      "emolumentos": 1389.81,
+      "tfj": 535.5,
+      "issqn": {
+        "0%": 0,
+        "2%": 25.85,
+        "3%": 38.78,
+        "4%": 51.7,
+        "5%": 64.63
+      },
+      "total": {
+        "0%": 1925.31,
+        "2%": 1951.16,
+        "3%": 1964.09,
+        "4%": 1977.01,
+        "5%": 1989.94
+      }
+    },
+    {
+      "minimo_exclusivo": 56000,
+      "maximo_inclusivo": 70000,
+      "emolumentos": 1679.4,
+      "tfj": 647.11,
+      "issqn": {
+        "0%": 0,
+        "2%": 31.24,
+        "3%": 46.86,
+        "4%": 62.47,
+        "5%": 78.09
+      },
+      "total": {
+        "0%": 2326.51,
+        "2%": 2357.75,
+        "3%": 2373.37,
+        "4%": 2388.98,
+        "5%": 2404.6
+      }
+    },
+    {
+      "minimo_exclusivo": 70000,
+      "maximo_inclusivo": 105000,
+      "emolumentos": 2113.64,
+      "tfj": 814.42,
+      "issqn": {
+        "0%": 0,
+        "2%": 39.31,
+        "3%": 58.97,
+        "4%": 78.63,
+        "5%": 98.28
+      },
+      "total": {
+        "0%": 2928.06,
+        "2%": 2967.37,
+        "3%": 2987.03,
+        "4%": 3006.69,
+        "5%": 3026.34
+      }
+    },
+    {
+      "minimo_exclusivo": 105000,
+      "maximo_inclusivo": 140000,
+      "emolumentos": 2540.87,
+      "tfj": 1180.65,
+      "issqn": {
+        "0%": 0,
+        "2%": 47.26,
+        "3%": 70.89,
+        "4%": 94.52,
+        "5%": 118.15
+      },
+      "total": {
+        "0%": 3721.52,
+        "2%": 3768.78,
+        "3%": 3792.41,
+        "4%": 3816.04,
+        "5%": 3839.67
+      }
+    },
+    {
+      "minimo_exclusivo": 140000,
+      "maximo_inclusivo": 175000,
+      "emolumentos": 2717.08,
+      "tfj": 1262.61,
+      "issqn": {
+        "0%": 0,
+        "2%": 50.54,
+        "3%": 75.81,
+        "4%": 101.08,
+        "5%": 126.34
+      },
+      "total": {
+        "0%": 3979.69,
+        "2%": 4030.23,
+        "3%": 4055.5,
+        "4%": 4080.77,
+        "5%": 4106.03
+      }
+    },
+    {
+      "minimo_exclusivo": 175000,
+      "maximo_inclusivo": 210000,
+      "emolumentos": 2893.66,
+      "tfj": 1344.66,
+      "issqn": {
+        "0%": 0,
+        "2%": 53.82,
+        "3%": 80.73,
+        "4%": 107.64,
+        "5%": 134.56
+      },
+      "total": {
+        "0%": 4238.32,
+        "2%": 4292.14,
+        "3%": 4319.05,
+        "4%": 4345.96,
+        "5%": 4372.88
+      }
+    },
+    {
+      "minimo_exclusivo": 210000,
+      "maximo_inclusivo": 280000,
+      "emolumentos": 3070.72,
+      "tfj": 1701.35,
+      "issqn": {
+        "0%": 0,
+        "2%": 57.12,
+        "3%": 85.67,
+        "4%": 114.23,
+        "5%": 142.79
+      },
+      "total": {
+        "0%": 4772.07,
+        "2%": 4829.19,
+        "3%": 4857.74,
+        "4%": 4886.3,
+        "5%": 4914.86
+      }
+    },
+    {
+      "minimo_exclusivo": 280000,
+      "maximo_inclusivo": 350000,
+      "emolumentos": 3155.22,
+      "tfj": 1748.31,
+      "issqn": {
+        "0%": 0,
+        "2%": 58.69,
+        "3%": 88.03,
+        "4%": 117.37,
+        "5%": 146.72
+      },
+      "total": {
+        "0%": 4903.53,
+        "2%": 4962.22,
+        "3%": 4991.56,
+        "4%": 5020.9,
+        "5%": 5050.25
+      }
+    },
+    {
+      "minimo_exclusivo": 350000,
+      "maximo_inclusivo": 420000,
+      "emolumentos": 3240.2,
+      "tfj": 1795.39,
+      "issqn": {
+        "0%": 0,
+        "2%": 60.27,
+        "3%": 90.4,
+        "4%": 120.54,
+        "5%": 150.67
+      },
+      "total": {
+        "0%": 5035.59,
+        "2%": 5095.86,
+        "3%": 5125.99,
+        "4%": 5156.13,
+        "5%": 5186.26
+      }
+    },
+    {
+      "minimo_exclusivo": 420000,
+      "maximo_inclusivo": 560000,
+      "emolumentos": 3325.7,
+      "tfj": 2197.44,
+      "issqn": {
+        "0%": 0,
+        "2%": 61.86,
+        "3%": 92.79,
+        "4%": 123.72,
+        "5%": 154.64
+      },
+      "total": {
+        "0%": 5523.14,
+        "2%": 5585,
+        "3%": 5615.93,
+        "4%": 5646.86,
+        "5%": 5677.78
+      }
+    },
+    {
+      "minimo_exclusivo": 560000,
+      "maximo_inclusivo": 700000,
+      "emolumentos": 3508.36,
+      "tfj": 2318.34,
+      "issqn": {
+        "0%": 0,
+        "2%": 65.26,
+        "3%": 97.88,
+        "4%": 130.51,
+        "5%": 163.14
+      },
+      "total": {
+        "0%": 5826.7,
+        "2%": 5891.96,
+        "3%": 5924.58,
+        "4%": 5957.21,
+        "5%": 5989.84
+      }
+    },
+    {
+      "minimo_exclusivo": 700000,
+      "maximo_inclusivo": 840000,
+      "emolumentos": 3691.51,
+      "tfj": 2439.36,
+      "issqn": {
+        "0%": 0,
+        "2%": 68.66,
+        "3%": 102.99,
+        "4%": 137.32,
+        "5%": 171.66
+      },
+      "total": {
+        "0%": 6130.87,
+        "2%": 6199.53,
+        "3%": 6233.86,
+        "4%": 6268.19,
+        "5%": 6302.53
+      }
+    },
+    {
+      "minimo_exclusivo": 840000,
+      "maximo_inclusivo": 1120000,
+      "emolumentos": 3875.31,
+      "tfj": 2991.22,
+      "issqn": {
+        "0%": 0,
+        "2%": 72.08,
+        "3%": 108.12,
+        "4%": 144.16,
+        "5%": 180.2
+      },
+      "total": {
+        "0%": 6866.53,
+        "2%": 6938.61,
+        "3%": 6974.65,
+        "4%": 7010.69,
+        "5%": 7046.73
+      }
+    },
+    {
+      "minimo_exclusivo": 1120000,
+      "maximo_inclusivo": 1400000,
+      "emolumentos": 4197.56,
+      "tfj": 3240.08,
+      "issqn": {
+        "0%": 0,
+        "2%": 78.07,
+        "3%": 117.11,
+        "4%": 156.15,
+        "5%": 195.19
+      },
+      "total": {
+        "0%": 7437.64,
+        "2%": 7515.71,
+        "3%": 7554.75,
+        "4%": 7593.79,
+        "5%": 7632.83
+      }
+    },
+    {
+      "minimo_exclusivo": 1400000,
+      "maximo_inclusivo": 1680000,
+      "emolumentos": 4520.42,
+      "tfj": 3489.3,
+      "issqn": {
+        "0%": 0,
+        "2%": 84.08,
+        "3%": 126.12,
+        "4%": 168.16,
+        "5%": 210.2
+      },
+      "total": {
+        "0%": 8009.72,
+        "2%": 8093.8,
+        "3%": 8135.84,
+        "4%": 8177.88,
+        "5%": 8219.92
+      }
+    },
+    {
+      "minimo_exclusivo": 1680000,
+      "maximo_inclusivo": 3200000,
+      "emolumentos": 4844.02,
+      "tfj": 3738.95,
+      "issqn": {
+        "0%": 0,
+        "2%": 90.1,
+        "3%": 135.15,
+        "4%": 180.2,
+        "5%": 225.25
+      },
+      "total": {
+        "0%": 8582.97,
+        "2%": 8673.07,
+        "3%": 8718.12,
+        "4%": 8763.17,
+        "5%": 8808.22
+      }
+    },
+    {
+      "minimo_exclusivo": 3200000,
+      "maximo_inclusivo": 3700000,
+      "emolumentos": 8133.92,
+      "tfj": 4673.83,
+      "issqn": {
+        "0%": 0,
+        "2%": 90.77,
+        "3%": 136.16,
+        "4%": 181.55,
+        "5%": 226.94
+      },
+      "total": {
+        "0%": 12807.75,
+        "2%": 12898.52,
+        "3%": 12943.91,
+        "4%": 12989.3,
+        "5%": 13034.69
+      }
+    }
+  ],
+  "acima_de_3700000": {
+    "regra": "acréscimo por faixa de R$ 500.000,00 ou fração, até 100 faixas; aplicar Nota XVII da legislação",
+    "acrescimo_emolumentos_primeira_faixa": 3289.9,
+    "acrescimo_emolumentos_faixas_subsequentes": 2193.27,
+    "tfj_registro_faixa_adicional": 4673.83
+  },
+  "observacoes": [
+    "Tabela referente somente ao registro com conteúdo financeiro (Tabela 4, item 5.e).",
+    "Não inclui prenotação, certidões, averbações, cancelamento de ônus ou outros atos adicionais.",
+    "Selecionar a alíquota de ISSQN do município/cartório. A tabela apresenta cenários de 0%, 2%, 3%, 4% e 5%.",
+    "A base de cálculo é o valor do título enquadrado no ato; não presumir automaticamente que seja o lance ou a avaliação."
+  ],
+  "fontes": [
+    "https://portal-hml.tjmg.jus.br/portal-tjmg/processos/custas-emolumentos/",
+    "https://cnbmg.org.br/corregedoria-geral-de-justica-atualiza-tabelas-de-emolumentos-para-os-servicos-notariais-e-de-registro-de-minas-gerais-em-2026/",
+    "https://registrodeimoveisonline.com.br/ferramentas/tabela-de-emolumentos/mg/"
+  ]
+}

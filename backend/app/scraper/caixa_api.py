@@ -23,6 +23,8 @@ def map_listing(item: dict[str, Any]) -> dict[str, Any]:
         "land_area": item.get("areaTerreno"),
         "bedrooms": item.get("quartos"),
         "parking_spaces": item.get("vagas"),
+        "latitude": item.get("latitude", item.get("lat")),
+        "longitude": item.get("longitude", item.get("lon", item.get("lng"))),
         "appraisal_value": item.get("avaliacao"),
         "minimum_sale_value": item.get("preco"),
         "discount_percentage": item.get("desconto"),

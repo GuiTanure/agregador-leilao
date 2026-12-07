@@ -2,7 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from app.routes import external_properties, properties, scraper, price_history
+from app.routes import external_properties, properties, scraper, price_history, market_analysis
 
 
 logger = logging.getLogger(__name__)
@@ -34,6 +34,7 @@ app.include_router(properties.router)
 app.include_router(scraper.router)
 app.include_router(external_properties.router)
 app.include_router(price_history.router)
+app.include_router(market_analysis.router)
 
 if __name__ == "__main__":
     import uvicorn

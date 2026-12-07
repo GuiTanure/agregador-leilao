@@ -26,6 +26,10 @@ properties_collection = database.get_collection('properties')
 auction_events_collection = database.get_collection('auction_events')
 price_history_collection = database.get_collection('price_history')
 raw_listings_collection = database.get_collection('raw_listings')
+market_transactions_collection = database.get_collection('market_transactions')
+market_data_imports_collection = database.get_collection('market_data_imports')
+market_analyses_collection = database.get_collection('market_analyses')
+market_geocodes_collection = database.get_collection('market_geocodes')
 
 
 async def initialize_mongodb() -> None:
@@ -42,3 +46,9 @@ async def initialize_mongodb() -> None:
         raw_listings_collection,
     )
     await service.ensure_indexes()
+    from app.services.itbi_importer import ITBIImporter
+    await ITBIImporter(market_transactions_collection, market_data_imports_collection).ensure_indexes()
+    await market_analyses_collection.create_index([("property_id", 1), ("created_at", -1)])
+    await market_analyses_collection.create_index([("status", 1), ("created_at", -1)])
+    await market_geocodes_collection.create_index("status")
+    await market_geocodes_collection.create_index("expires_at", expireAfterSeconds=0)

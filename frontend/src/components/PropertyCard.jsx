@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getPropertyHistory } from '../services/historyApi';
+import MarketAnalysisDialog from './MarketAnalysisDialog';
 
 const money = (value) => {
   if (value == null || value === '') return '—';
@@ -14,12 +15,13 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
 };
 
-const PropertyCard = ({ property = {} }) => {
+const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
   const [imageFailed, setImageFailed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const officialUrl = property.linkOficial || property.url;
   const imageUrl = property.imageProxyUrl || property.imageUrl;
 
@@ -68,7 +70,10 @@ const PropertyCard = ({ property = {} }) => {
           {property.financiamento && <span className="badge">Financiável</span>}
         </div>
         <div className="property-actions">
-          <button type="button" className="history-button" onClick={openHistory}>Histórico</button>
+          <div className="property-action-buttons">
+            <button type="button" className="history-button" onClick={openHistory}>Histórico</button>
+            <button type="button" className="analysis-button" onClick={() => setAnalysisOpen(true)}>Análise</button>
+          </div>
           <a href={officialUrl} target="_blank" rel="noreferrer" className="detail-link">Ver detalhes oficiais</a>
         </div>
       </div>
@@ -97,6 +102,7 @@ const PropertyCard = ({ property = {} }) => {
           </section>
         </div>, document.body,
       )}
+      {analysisOpen && <MarketAnalysisDialog property={property} isBeloHorizonteSelected={isBeloHorizonteSelected} onClose={() => setAnalysisOpen(false)} />}
     </article>
   );
 };

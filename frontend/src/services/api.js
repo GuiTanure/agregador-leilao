@@ -1,5 +1,29 @@
 const API_BASE_URL = '/api';
 
+export const startMarketAnalysis = async (propertyId) => {
+  const response = await fetch(`${API_BASE_URL}/imovel/${encodeURIComponent(propertyId)}/analise`, { method: 'POST' });
+  if (!response.ok) throw new Error('Não foi possível iniciar a análise de mercado.');
+  return response.json();
+};
+
+export const getMarketAnalysis = async (analysisId) => {
+  const response = await fetch(`${API_BASE_URL}/analises/${encodeURIComponent(analysisId)}`);
+  if (!response.ok) throw new Error('Não foi possível consultar a análise.');
+  return response.json();
+};
+
+export const startITBIImport = async () => {
+  const response = await fetch(`${API_BASE_URL}/itbi/import`, { method: 'POST' });
+  if (!response.ok) throw new Error('Não foi possível iniciar a atualização do ITBI.');
+  return response.json();
+};
+
+export const getITBIImportStatus = async () => {
+  const response = await fetch(`${API_BASE_URL}/itbi/import/status`);
+  if (!response.ok) throw new Error('Não foi possível consultar a importação do ITBI.');
+  return response.json();
+};
+
 const buildQuery = (filters = {}) => {
   const params = new URLSearchParams();
   const mapping = {
