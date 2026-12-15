@@ -22,9 +22,22 @@ const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoadingMessage, setHistoryLoadingMessage] = useState('Carregando histórico...');
   const [historyError, setHistoryError] = useState('');
+  const [nextAuction, setNextAuction] = useState(() => property.nextAuctionDate ? {
+    date: property.nextAuctionDate,
+    round: property.nextAuctionRound,
+    time: property.nextAuctionTime,
+  } : null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const officialUrl = property.linkOficial || property.url;
   const imageUrl = property.imageProxyUrl || property.imageUrl;
+
+  useEffect(() => {
+    setNextAuction(property.nextAuctionDate ? {
+      date: property.nextAuctionDate,
+      round: property.nextAuctionRound,
+      time: property.nextAuctionTime,
+    } : null);
+  }, [property.nextAuctionDate, property.nextAuctionRound, property.nextAuctionTime]);
 
   useEffect(() => {
     if (!historyOpen) return undefined;
@@ -39,11 +52,23 @@ const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
     setHistoryError('');
     setHistoryLoading(true);
     const isSfi = String(property.modalidade || '').toLowerCase().includes('sfi');
-    setHistoryLoadingMessage(isSfi ? 'Consultando as datas do Leilão SFI na Caixa. Se necessário, o Chrome abrirá para a verificação de segurança.' : 'Carregando histórico...');
+    const isOpenBid = String(property.modalidade || '').toLowerCase().includes('licitação aberta');
+    setHistoryLoadingMessage(isSfi || isOpenBid ? 'Consultando as datas do leilão na Caixa. Se necessário, o Chrome abrirá para a verificação de segurança.' : 'Carregando histórico...');
     try {
       const result = await getPropertyHistory(property.id, { url: officialUrl, modality: property.modalidade });
       const records = Array.isArray(result.history) ? result.history : [];
       setHistory(records);
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      const upcomingDates = records
+        .filter((record) => record.sale_date)
+        .map((record) => ({
+          date: String(record.sale_date).slice(0, 10),
+          round: record.round || Number(String(record.modality || '').match(/(1|2)º Leilão/i)?.[1]) || null,
+          time: record.sale_time || null,
+        }))
+        .filter((record) => record.date >= today)
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.round || 0) - (b.round || 0));
+      setNextAuction(upcomingDates[0] || null);
       if (result.scrape_attempted && !result.scraped && records.length === 0) {
         setHistoryError('Não foi possível extrair as datas da página da Caixa. Confira se a verificação de segurança no Chrome foi concluída e tente novamente.');
       }
@@ -70,7 +95,8 @@ const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
           <span><strong>Avaliação:</strong> {money(property.avaliacao)}</span>
           <span><strong>Área privativa:</strong> {property.areaPrivativa != null ? `${property.areaPrivativa} m²` : '—'}</span>
           <span><strong>Quartos:</strong> {property.quartos ?? '—'} &nbsp; <strong>Vagas:</strong> {property.vagas ?? '—'}</span>
-          <span><strong>Modalidade:</strong> {property.modalidade || '—'}</span>
+          <span><strong>Modalidade:</strong> {property.modalidade || '—'} </span>
+          <span>{nextAuction && <> <strong> Próximo leilão:</strong> {formatDate(nextAuction.date)}{nextAuction.round ? ` (${nextAuction.round}º)` : ''}{nextAuction.time ? `, ${nextAuction.time}` : ''}</>}</span>
         </div>
         <div className="property-badges">
           {property.desconto != null && <span className="badge badge-discount">{property.desconto}% de desconto</span>}

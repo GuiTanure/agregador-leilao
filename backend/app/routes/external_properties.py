@@ -1,6 +1,9 @@
 import asyncio
 import logging
+import re
 import time
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote, urlparse
 
 import httpx
@@ -23,6 +26,80 @@ CAIXA_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Referer": f"{CAIXA_ORIGIN}/",
 }
+SAO_PAULO = timezone(timedelta(hours=-3), name="America/Sao_Paulo")
+
+
+def _plain_text(value: str | None) -> str:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _auction_date(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            try:
+                return datetime.strptime(value, "%d/%m/%Y").date()
+            except ValueError:
+                return None
+    return None
+
+
+async def _attach_saved_auction_dates(properties: list[dict]) -> None:
+    property_ids = {
+        re.sub(r"\D", "", str(item.get("id") or item.get("property_id") or ""))
+        for item in properties
+    }
+    property_ids.discard("")
+    if not property_ids:
+        return
+    try:
+        import app.db as db_module
+
+        cursor = db_module.auction_events_collection.find(
+            {"property_id": {"$in": list(property_ids)}},
+            {"property_id": 1, "modality": 1, "sale_date": 1, "auction_rounds": 1},
+        )
+        events_by_property: dict[str, list[dict]] = {}
+        async for event in cursor:
+            events_by_property.setdefault(str(event.get("property_id") or ""), []).append(event)
+
+        today = datetime.now(SAO_PAULO).date()
+        for item in properties:
+            property_id = re.sub(r"\D", "", str(item.get("id") or item.get("property_id") or ""))
+            requested_modality = _plain_text(item.get("modalidade"))
+            candidates = events_by_property.get(property_id, [])
+            if requested_modality:
+                candidates = [event for event in candidates if (
+                    _plain_text(event.get("modality")) == requested_modality
+                    or ("sfi" in requested_modality and "sfi" in _plain_text(event.get("modality")))
+                )]
+
+            dates = []
+            for event in candidates:
+                for auction_round in event.get("auction_rounds") or []:
+                    parsed = _auction_date(auction_round.get("sale_date"))
+                    if parsed:
+                        dates.append((parsed, auction_round.get("round"), auction_round.get("sale_time")))
+                if not event.get("auction_rounds"):
+                    parsed = _auction_date(event.get("sale_date"))
+                    if parsed:
+                        dates.append((parsed, None, None))
+
+            upcoming = sorted((entry for entry in dates if entry[0] >= today), key=lambda entry: (entry[0], entry[1] or 0))
+            if upcoming:
+                parsed, round_number, sale_time = upcoming[0]
+                item["nextAuctionDate"] = parsed.isoformat()
+                item["nextAuctionRound"] = round_number
+                item["nextAuctionTime"] = sale_time
+    except Exception as error:
+        logger.warning("Could not attach saved auction dates to listings (%s): %s", type(error).__name__, error)
 
 
 def image_candidates(property_id: str) -> list[str]:
@@ -127,6 +204,7 @@ async def get_public_properties(
                 enriched = await asyncio.gather(
                     *(find_image_url(client, item) for item in results)
                 )
+            await _attach_saved_auction_dates(enriched)
             data["resultados"] = enriched
             return data
     except httpx.HTTPError as error:

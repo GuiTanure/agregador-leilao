@@ -14,6 +14,8 @@ class PropertyDocument(TypedDict, total=False):
     comarca: str
     oficio: str
     inscricao_imobiliaria: str
+    property_registration_number: str
+    matricula: str
     city: str
     neighborhood: str
     address: str
