@@ -20,6 +20,7 @@ const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoadingMessage, setHistoryLoadingMessage] = useState('Carregando histórico...');
   const [historyError, setHistoryError] = useState('');
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const officialUrl = property.linkOficial || property.url;
@@ -37,11 +38,17 @@ const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
     setHistory([]);
     setHistoryError('');
     setHistoryLoading(true);
+    const isSfi = String(property.modalidade || '').toLowerCase().includes('sfi');
+    setHistoryLoadingMessage(isSfi ? 'Consultando as datas do Leilão SFI na Caixa. Se necessário, o Chrome abrirá para a verificação de segurança.' : 'Carregando histórico...');
     try {
-      const result = await getPropertyHistory(property.id);
-      setHistory(Array.isArray(result.history) ? result.history : []);
+      const result = await getPropertyHistory(property.id, { url: officialUrl, modality: property.modalidade });
+      const records = Array.isArray(result.history) ? result.history : [];
+      setHistory(records);
+      if (result.scrape_attempted && !result.scraped && records.length === 0) {
+        setHistoryError('Não foi possível extrair as datas da página da Caixa. Confira se a verificação de segurança no Chrome foi concluída e tente novamente.');
+      }
     } catch (error) {
-      setHistoryError('Não foi possível carregar o histórico. Tente novamente.');
+      setHistoryError(error.message || 'Não foi possível carregar o histórico. Tente novamente.');
     } finally {
       setHistoryLoading(false);
     }
@@ -84,7 +91,7 @@ const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
               <h2 id={`history-title-${property.id}`}>Histórico de leilões</h2>
               <button type="button" className="history-close" aria-label="Fechar histórico" onClick={() => setHistoryOpen(false)}>×</button>
             </header>
-            {historyLoading && <p className="history-state" role="status">Carregando histórico...</p>}
+            {historyLoading && <p className="history-state" role="status">{historyLoadingMessage}</p>}
             {!historyLoading && historyError && <p className="history-state history-error" role="alert">{historyError}</p>}
             {!historyLoading && !historyError && history.length === 0 && <p className="history-state">Nenhum histórico de leilões encontrado.</p>}
             {!historyLoading && !historyError && history.length > 0 && (
