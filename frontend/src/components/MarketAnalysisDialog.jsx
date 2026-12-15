@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { getITBIImportStatus, getMarketAnalysis, getPropertyFinancialData, savePropertyFinancialData, startITBIImport, startMarketAnalysis } from '../services/api';
 import { calculateRegistrationCost } from '../utils/registrationCost';
 
-const money = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const money = (value, digits = 0) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: digits, maximumFractionDigits: digits });
 const number = (value, digits = 2) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: digits });
 const date = (value) => value ? new Date(value).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '—';
 const capitalGainsTax = (gain) => {
@@ -151,6 +151,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
   const hasItbiEstimate = isBeloHorizonteSelected;
   const registrationCost = calculateRegistrationCost(auctionPrice, '5%');
   const appraisalValue = result?.subject?.appraisal_value ?? property.avaliacao ?? property.appraisal_value;
+  const marketEstimateValue = result?.estimated_value?.weighted ?? null;
   const iptuValue = financialData.iptu === '' ? null : Number(financialData.iptu);
   const renovationCost = auctionPrice == null ? null : Number(auctionPrice) * 0.05;
   const saleBrokerage = appraisalValue == null ? null : Number(appraisalValue) * 0.05;
@@ -167,25 +168,73 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     hasItbiEstimate && { label: 'ITBI (3% sobre o valor do lance)', amount: auctionPrice == null ? null : Number(auctionPrice) * 0.03 },
     hasAuctioneerFee && { label: 'Comissão do leiloeiro (5% do valor do lance)', amount: Number(auctionPrice) * 0.05 },
     hasItbiEstimate && { label: 'Registro em cartório (Tabela MG 2026, item 5.e; ISSQN 5%)', amount: registrationCost },
-    { label: 'IPTU atualizado (não deduzido do cálculo do IR)', amount: iptuValue },
+    { label: 'IPTU atualizado (não deduzido do cálculo do IR)', amount: iptuValue, fractionDigits: 2 },
     { label: 'Reforma (estimativa de 5% do lance; dedutível com comprovação)', amount: renovationCost },
     { label: 'Desocupação', amount: 5000 },
     { label: 'Corretagem na venda (5% do valor de avaliação)', amount: saleBrokerage },
   ].filter(Boolean);
   const knownDebitsTotal = financialDebits.reduce((total, debit) => total + (Number.isFinite(debit.amount) ? debit.amount : 0), 0)
     + (Number.isFinite(incomeTax) ? incomeTax : 0);
+  const appraisalBalance = appraisalValue == null ? null : Number(appraisalValue) - knownDebitsTotal;
   const hasPendingDebit = financialDebits.some((debit) => debit.amount == null) || incomeTax == null;
-  const financialStatement = <section className="analysis-financial-statement" aria-label="Extrato financeiro">
-    <h3>Extrato financeiro</h3>
+  const appraisalFinancialStatement = <section className="analysis-financial-statement" aria-label="Extrato financeiro baseado na avaliação Caixa">
+    <h3>Extrato: avaliação Caixa</h3>
     <div className="analysis-financial-line is-credit"><span>Valor de avaliação Caixa</span><strong>{money(appraisalValue)}</strong></div>
     {financialDebits.map((debit) => <div className="analysis-financial-line is-debit" key={debit.label}>
-      <span>{debit.label}</span><strong>{debit.amount == null ? 'Aguardando valor do lance' : money(-debit.amount)}</strong>
+      <span>{debit.label}</span><strong>{debit.amount == null ? 'Aguardando valor do lance' : money(-debit.amount, debit.fractionDigits || 0)}</strong>
     </div>)}
     <div className="analysis-financial-line is-tax-base"><span>Base estimada do ganho de capital (avaliação menos lance, ITBI, registro, reforma e corretagem)</span><strong>{money(incomeTaxBase)}</strong></div>
     <div className="analysis-financial-line is-debit"><span>Imposto de renda estimado sobre ganho de capital (reforma deduzida mediante comprovação)</span><strong>{incomeTax == null ? 'Aguardando valores para cálculo' : money(-incomeTax)}</strong></div>
-    <div className="analysis-financial-line is-balance"><span>Saldo provisório após despesas listadas</span><strong>{appraisalValue == null ? 'Aguardando avaliação Caixa' : money(Number(appraisalValue) - knownDebitsTotal)}</strong></div>
+    <div className={`analysis-financial-line is-balance${appraisalBalance != null && appraisalBalance < 0 ? ' is-negative' : ''}`}><span>Saldo provisório após despesas listadas</span><strong>{appraisalBalance == null ? 'Aguardando avaliação Caixa' : money(appraisalBalance)}</strong></div>
     {hasPendingDebit && <small>O saldo não inclui despesas cujo valor do lance ainda não está disponível.</small>}
   </section>;
+  const marketSaleBrokerage = marketEstimateValue == null ? null : Number(marketEstimateValue) * 0.05;
+  const marketIncomeTaxBaseReady = marketEstimateValue != null && auctionPrice != null && (!hasItbiEstimate || registrationCost != null);
+  const marketIncomeTaxBase = marketIncomeTaxBaseReady ? Math.max(0, Number(marketEstimateValue)
+    - Number(auctionPrice)
+    - (hasItbiEstimate ? Number(auctionPrice) * 0.03 : 0)
+    - (hasItbiEstimate ? registrationCost : 0)
+    - renovationCost
+    - marketSaleBrokerage) : null;
+  const marketIncomeTax = marketIncomeTaxBase == null ? null : capitalGainsTax(marketIncomeTaxBase);
+  const marketFinancialDebits = [
+    { label: 'Valor do lance', amount: auctionPrice == null ? null : Number(auctionPrice) },
+    hasItbiEstimate && { label: 'ITBI (3% sobre o valor do lance)', amount: auctionPrice == null ? null : Number(auctionPrice) * 0.03 },
+    hasAuctioneerFee && { label: 'Comissão do leiloeiro (5% do valor do lance)', amount: Number(auctionPrice) * 0.05 },
+    hasItbiEstimate && { label: 'Registro em cartório (Tabela MG 2026, item 5.e; ISSQN 5%)', amount: registrationCost },
+    { label: 'IPTU atualizado (não deduzido do cálculo do IR)', amount: iptuValue, fractionDigits: 2 },
+    { label: 'Reforma (estimativa de 5% do lance; dedutível com comprovação)', amount: renovationCost },
+    { label: 'Desocupação', amount: 5000 },
+    { label: 'Corretagem na venda (5% da estimativa de mercado)', amount: marketSaleBrokerage },
+  ].filter(Boolean);
+  const marketKnownDebitsTotal = marketFinancialDebits.reduce((total, debit) => total + (Number.isFinite(debit.amount) ? debit.amount : 0), 0)
+    + (Number.isFinite(marketIncomeTax) ? marketIncomeTax : 0);
+  const marketBalance = marketEstimateValue == null ? null : Number(marketEstimateValue) - marketKnownDebitsTotal;
+  const roiInputsReady = marketEstimateValue != null && marketIncomeTax != null
+    && marketFinancialDebits.every((debit) => debit.amount != null && Number.isFinite(Number(debit.amount)));
+  const investedCapital = roiInputsReady
+    ? marketFinancialDebits.reduce((total, debit) => total + Number(debit.amount), 0)
+    : null;
+  const netProfit = investedCapital != null
+    ? Number(marketEstimateValue) - investedCapital - Number(marketIncomeTax)
+    : null;
+  const financialRoi = investedCapital > 0 ? (netProfit / investedCapital) * 100 : null;
+  const marketHasPendingDebit = marketFinancialDebits.some((debit) => debit.amount == null) || marketIncomeTax == null;
+  const marketFinancialStatement = <section className="analysis-financial-statement" aria-label="Extrato financeiro baseado na estimativa de mercado">
+    <h3>Extrato: estimativa de mercado</h3>
+    <div className="analysis-financial-line is-credit"><span>Estimativa de mercado pela média ponderada</span><strong>{money(marketEstimateValue)}</strong></div>
+    {marketFinancialDebits.map((debit) => <div className="analysis-financial-line is-debit" key={debit.label}>
+      <span>{debit.label}</span><strong>{debit.amount == null ? 'Aguardando valor do lance' : money(-debit.amount, debit.fractionDigits || 0)}</strong>
+    </div>)}
+    <div className="analysis-financial-line is-tax-base"><span>Base estimada do ganho de capital (estimativa de mercado menos lance, ITBI, registro, reforma e corretagem)</span><strong>{money(marketIncomeTaxBase)}</strong></div>
+    <div className="analysis-financial-line is-debit"><span>Imposto de renda estimado sobre ganho de capital (reforma deduzida mediante comprovação)</span><strong>{marketIncomeTax == null ? 'Aguardando valores para cálculo' : money(-marketIncomeTax)}</strong></div>
+    <div className={`analysis-financial-line is-balance${marketBalance != null && marketBalance < 0 ? ' is-negative' : ''}`}><span>Saldo provisório após despesas listadas</span><strong>{marketBalance == null ? 'Aguardando estimativa de mercado' : money(marketBalance)}</strong></div>
+    {marketHasPendingDebit && <small>O saldo não inclui despesas cujo valor ainda não está disponível.</small>}
+  </section>;
+  const financialStatement = <div className="analysis-financial-scenarios">
+    {appraisalFinancialStatement}
+    {marketFinancialStatement}
+  </div>;
   const comparables = useMemo(() => {
     const items = [...(result?.comparables || [])];
     if (sortBy === 'distance') items.sort((a, b) => (a.distance_km ?? Infinity) - (b.distance_km ?? Infinity));
@@ -250,7 +299,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
         {financialDataStatus === 'ready' && error && <p className="history-state history-error" role="alert">{error}</p>}
         {!result && financialDataStatus === 'ready' && <div className="analysis-content">
           {view === 'summary' ? <section className="analysis-viability-card">
-            <strong>Viabilidade financeira: x%</strong>
+            <strong>Viabilidade financeira: {financialRoi == null ? 'Aguardando dados' : `${number(financialRoi, 2)}%`}</strong>
             <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
           </section> : view === 'financial-details' ? <>
             {financialStatement}
@@ -269,7 +318,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
                 <button type="button" className="analysis-refresh" onClick={refreshITBIAnalysis}>Detalhes do ITBI</button>
               </section>
               <section className="analysis-viability-card">
-                <strong>Viabilidade financeira: x%</strong>
+                <strong>Viabilidade financeira: {financialRoi == null ? 'Aguardando dados' : `${number(financialRoi, 2)}%`}</strong>
                 <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
               </section>
             </> : view === 'financial-details' ? <>

@@ -42,13 +42,19 @@ export const getITBIImportStatus = async () => {
   return response.json();
 };
 
+export const getCsvFileStatus = async () => {
+  const response = await fetch(`${API_BASE_URL}/csv/status`);
+  if (!response.ok) throw new Error('Não foi possível verificar os arquivos CSV locais.');
+  return response.json();
+};
+
 const buildQuery = (filters = {}) => {
   const params = new URLSearchParams();
   const mapping = {
     state: 'uf', city: 'cidade', propertyType: 'tipo', bedrooms: 'quartos',
     parkingSpaces: 'vagas', financing: 'financiamento', auctionType: 'modalidade',
     minDiscount: 'descontoMin', minPrice: 'precoMin', maxPrice: 'precoMax',
-    page: 'pagina', pageSize: 'limite', sort: 'ordem',
+    page: 'pagina', pageSize: 'limite', sort: 'ordem', source: 'fonte',
   };
 
   Object.entries(filters).forEach(([key, value]) => {
@@ -61,7 +67,10 @@ const buildQuery = (filters = {}) => {
 
 export const getProperties = async (filters = {}) => {
   const response = await fetch(`${API_BASE_URL}/imoveis?${buildQuery(filters)}`);
-  if (!response.ok) throw new Error('Falha ao buscar imóveis');
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || 'Falha ao buscar imóveis');
+  }
   const data = await response.json();
   return {
     properties: data.resultados || [],
@@ -77,17 +86,23 @@ export const getProperty = async (id) => {
   return response.json();
 };
 
-export const getFilterOptions = async (uf = '') => {
-  const statesResponse = await fetch(`${API_BASE_URL}/ufs`);
+export const getFilterOptions = async (uf = '', source = 'api') => {
+  const sourceParam = `fonte=${encodeURIComponent(source)}`;
+  const statesResponse = await fetch(`${API_BASE_URL}/ufs?${sourceParam}`);
   if (!statesResponse.ok) throw new Error('Falha ao buscar estados');
   const statesData = await statesResponse.json();
 
   let cities = [];
   if (uf) {
-    const citiesResponse = await fetch(`${API_BASE_URL}/cidades/${uf.toLowerCase()}`);
-    if (!citiesResponse.ok) throw new Error('Falha ao buscar cidades');
+    const citiesResponse = await fetch(`${API_BASE_URL}/cidades/${uf.toLowerCase()}?${sourceParam}`);
+    if (!citiesResponse.ok) {
+      const payload = await citiesResponse.json().catch(() => ({}));
+      throw new Error(payload.detail || 'Falha ao buscar cidades');
+    }
     const citiesData = await citiesResponse.json();
-    cities = citiesData.cidades || [];
+    cities = (citiesData.cidades || []).sort((a, b) =>
+      a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }),
+    );
   }
 
   return {

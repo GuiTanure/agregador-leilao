@@ -59,6 +59,7 @@ class PropertyService:
         await self.auction_events.create_index("source_listing_id", sparse=True)
         await self.price_history.create_index([("property_id", 1), ("observed_at", -1)])
         await self.price_history.create_index([("auction_event_id", 1), ("observed_at", -1)])
+        await self.price_history.create_index("auction_event_id", unique=True, sparse=True)
         await self.raw_listings.create_index("source_listing_id", sparse=True)
         await self.raw_listings.create_index("collected_at")
         await self.raw_listings.create_index("processing_status")
@@ -177,23 +178,29 @@ class PropertyService:
             except DuplicateKeyError:
                 # A concurrent scrape already created this deterministically identified event.
                 await self.auction_events.update_one({"_id": event_id}, {"$set": {"last_seen_at": now, "updated_at": now}})
-        # PyMongo/Motor collections do not support truth-value checks; test for
-        # None explicitly so the first eligible price snapshot is persisted.
+        # Keep one history row per auction event (modality). Decimal128 equality
+        # compares instances, so compare their Decimal values instead.
         if self.price_history is not None and (appraisal is not None or minimum is not None):
-            last = await self.price_history.find_one({"auction_event_id": event_id}, sort=[("observed_at", -1)])
-            if not last or last.get("appraisal_value") != appraisal or last.get("minimum_sale_value") != minimum:
-                previous_id = last.get("_id", "start") if last else "start"
-                snapshot = f"{event_id}|{previous_id}|{appraisal}|{minimum}"
-                history_id = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
+            history = await self.price_history.find_one({"auction_event_id": event_id})
+            values_changed = history is None or (
+                decimal_value(history.get("appraisal_value")) != decimal_value(appraisal)
+                or decimal_value(history.get("minimum_sale_value")) != decimal_value(minimum)
+            )
+            if values_changed:
+                history_id = hashlib.sha256(f"{event_id}|price-history".encode("utf-8")).hexdigest()
                 try:
-                    await self.price_history.insert_one({
-                        "_id": history_id, "property_id": pid, "auction_event_id": event_id,
-                        "appraisal_value": appraisal, "minimum_sale_value": minimum,
-                        "discount_percentage": discount, "observed_at": now,
-                        "source": data.get("source") or "Caixa",
-                    })
+                    await self.price_history.update_one(
+                        {"auction_event_id": event_id},
+                        {"$set": {
+                            "property_id": pid, "auction_event_id": event_id,
+                            "appraisal_value": appraisal, "minimum_sale_value": minimum,
+                            "discount_percentage": discount, "observed_at": now,
+                            "source": data.get("source") or "Caixa",
+                        }, "$setOnInsert": {"_id": history_id}},
+                        upsert=True,
+                    )
                 except DuplicateKeyError:
-                    # Same previous snapshot means another collector inserted this transition.
+                    # A concurrent collector already inserted the one row for this event.
                     pass
         return event_id
 

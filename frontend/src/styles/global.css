@@ -90,6 +90,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .analysis-viability-card strong { font-size: 1rem; }
 .analysis-view-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .analysis-financial-statement { display: grid; gap: 12px; padding: 18px; border: 1px solid #e1e8f0; border-radius: 10px; background: #fbfdff; }
+.analysis-financial-scenarios { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
 .analysis-financial-statement h3 { margin: 0 0 4px; color: #102a43; font-size: 1.05rem; }
 .analysis-financial-line { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid #edf1f5; color: #526273; font-size: .88rem; }
 .analysis-financial-line strong { color: #1f344a; text-align: right; }
@@ -98,6 +99,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .analysis-financial-line.is-tax-base strong { color: #1f344a; }
 .analysis-financial-line.is-balance { padding-top: 4px; border-bottom: 0; color: #102a43; font-weight: 800; }
 .analysis-financial-line.is-balance strong { color: #145c3d; font-size: 1.05rem; }
+.analysis-financial-line.is-balance.is-negative, .analysis-financial-line.is-balance.is-negative strong { color: #9b3030; }
 .analysis-financial-statement > small { color: #69798a; }
 .analysis-property-financial-form { display: grid; gap: 14px; padding: 20px; border: 1px solid #d9e6f1; border-radius: 10px; background: #f8fbfe; }
 .analysis-property-financial-form > p { margin: 0; color: #526273; font-size: .9rem; }
@@ -156,6 +158,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .filter-panel { position: static; }
   .filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-title, .filter-actions { grid-column: 1 / -1; }
+  .analysis-financial-scenarios { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 520px) {

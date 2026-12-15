@@ -7,7 +7,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
-from app.scraper.caixa_api import map_listing
+from app.services.caixa_csv_catalog import csv_cities, csv_file_status, csv_states, search_csv_properties
 
 router = APIRouter(prefix="/api", tags=["public-properties"])
 logger = logging.getLogger(__name__)
@@ -86,7 +86,12 @@ async def get_public_properties(
     ordem: str | None = None,
     pagina: int = Query(1, ge=1),
     limite: int = Query(20, ge=1, le=50),
+    fonte: str = Query("api"),
 ):
+    fonte = fonte.lower()
+    if fonte not in {"api", "csv"}:
+        raise HTTPException(status_code=400, detail="Fonte inválida. Use 'api' ou 'csv'.")
+
     params = {
         key: value for key, value in {
             "uf": uf, "cidade": cidade, "tipo": tipo, "modalidade": modalidade,
@@ -98,33 +103,38 @@ async def get_public_properties(
 
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
-            response = await client.get(f"{PUBLIC_API}/imoveis", params=params)
-            response.raise_for_status()
-            data = response.json()
+            if fonte == "csv":
+                data = search_csv_properties(
+                    uf=uf, cidade=cidade, tipo=tipo, modalidade=modalidade,
+                    preco_min=precoMin, preco_max=precoMax, quartos=quartos,
+                    vagas=vagas, desconto_min=descontoMin, financiamento=financiamento,
+                    ordem=ordem, pagina=pagina, limite=limite,
+                )
+            else:
+                response = await client.get(f"{PUBLIC_API}/imoveis", params=params)
+                response.raise_for_status()
+                data = response.json()
 
             results = data.get("resultados", [])
-            try:
-                import app.db as db_module
-                from app.services.property_service import PropertyService
-
-                property_service = PropertyService(
-                    db_module.properties_collection,
-                    db_module.auction_events_collection,
-                    db_module.price_history_collection,
-                    db_module.raw_listings_collection,
-                )
+            if fonte == "csv":
+                enriched = []
                 for item in results:
-                    await property_service.ingest(map_listing(item))
-            except Exception as error:
-                logger.warning("Could not persist fetched listings to MongoDB (%s): %s", type(error).__name__, error)
-
-            enriched = await asyncio.gather(
-                *(find_image_url(client, item) for item in results)
-            )
+                    candidates = image_candidates(str(item.get("id") or ""))
+                    item["imageUrl"] = candidates[0] if candidates else None
+                    item["imageUrls"] = candidates
+                    enriched.append(item)
+            else:
+                enriched = await asyncio.gather(
+                    *(find_image_url(client, item) for item in results)
+                )
             data["resultados"] = enriched
             return data
     except httpx.HTTPError as error:
         raise HTTPException(status_code=502, detail="Não foi possível consultar a API de imóveis.") from error
+
+    except (OSError, ValueError) as error:
+        logger.exception("Could not read Caixa CSV")
+        raise HTTPException(status_code=500, detail="Não foi possível ler o CSV local da Caixa.") from error
 
 
 @router.get("/imovel/{property_id}")
@@ -156,15 +166,24 @@ async def proxy_property_image(url: str):
 
 
 @router.get("/ufs")
-async def get_public_states():
+async def get_public_states(fonte: str = Query("api")):
+    if fonte.lower() == "csv":
+        return csv_states()
     async with httpx.AsyncClient(timeout=20) as client:
         response = await client.get(f"{PUBLIC_API}/ufs")
         response.raise_for_status()
         return response.json()
 
 
+@router.get("/csv/status")
+async def get_csv_status():
+    return csv_file_status()
+
+
 @router.get("/cidades/{uf}")
-async def get_public_cities(uf: str):
+async def get_public_cities(uf: str, fonte: str = Query("api")):
+    if fonte.lower() == "csv":
+        return csv_cities(uf)
     async with httpx.AsyncClient(timeout=20) as client:
         response = await client.get(f"{PUBLIC_API}/cidades/{uf}")
         response.raise_for_status()

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange }) => {
+const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange, source, onSourceChange, csvStatusReady }) => {
   const [draft, setDraft] = useState(filters);
 
   useEffect(() => setDraft(filters), [filters]);
@@ -9,8 +9,11 @@ const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange }) => {
     const next = { ...draft };
     if (value === '') delete next[key];
     else next[key] = value;
+    if (key === 'state') {
+      delete next.city;
+      onStateChange(value);
+    }
     setDraft(next);
-    if (key === 'state') onStateChange(value);
   };
 
   const submit = (event) => {
@@ -22,6 +25,12 @@ const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange }) => {
     <form onSubmit={submit} className="filter-panel">
       <h2 className="filter-title">Filtros de busca</h2>
       <div className="filter-form">
+        <div className="field"><label htmlFor="source">Fonte</label>
+          <select id="source" value={source} onChange={(e) => onSourceChange(e.target.value)}>
+            <option value="api">API</option>
+            <option value="csv" disabled={!csvStatusReady}>CSV</option>
+          </select></div>
+
         <div className="field"><label htmlFor="state">Estado</label>
           <select id="state" value={draft.state || ''} onChange={(e) => update('state', e.target.value)}>
             <option value="">Todos</option>

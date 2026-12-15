@@ -1,41 +1,75 @@
 import React, { useEffect, useState } from 'react';
-import { getFilterOptions, getProperties } from '../services/api';
+import { getCsvFileStatus, getFilterOptions, getProperties } from '../services/api';
 import PropertyGrid from '../components/PropertyGrid';
 import Pagination from '../components/Pagination';
 import FilterSidebar from '../components/FilterSidebar';
 
 const emptyOptions = { states: [], cities: [], propertyTypes: [], auctionTypes: [] };
+const caixaCsvUrl = (uf) => `https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_${String(uf || 'MG').toUpperCase()}.csv`;
 
 const Dashboard = () => {
   const [filters, setFilters] = useState({ state: 'MG', city: 'belo-horizonte' });
+  const [source, setSource] = useState('api');
   const normalizedCityFilter = String(filters.city || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const isBeloHorizonteSelected = normalizedCityFilter.includes('belo horizonte') || normalizedCityFilter === 'bh';
   const [filterOptions, setFilterOptions] = useState(emptyOptions);
   const [result, setResult] = useState({ properties: [], total: 0, page: 1, pageSize: 20 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [csvStatus, setCsvStatus] = useState(null);
+
+  const refreshCsvStatus = () => getCsvFileStatus().then(setCsvStatus).catch(() => setCsvStatus({ ufs: {} }));
 
   useEffect(() => {
-    getFilterOptions('MG').then(setFilterOptions).catch(() => setError('Não foi possível carregar os filtros.'));
+    refreshCsvStatus();
+    const onFocus = () => refreshCsvStatus();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
+
+  useEffect(() => {
+    getFilterOptions(filters.state || '', source).then(setFilterOptions).catch(() => setError('Não foi possível carregar os filtros.'));
+  }, [filters.state, source]);
 
   useEffect(() => {
     setLoading(true);
     setError('');
-    getProperties({ ...filters, page: result.page, pageSize: 20, sort: 'relevancia' })
+    getProperties({ ...filters, source, page: result.page, pageSize: 20, sort: 'relevancia' })
       .then(setResult)
-      .catch(() => setError('Não foi possível carregar os imóveis.'))
+      .catch((requestError) => setError(requestError.message || 'Não foi possível carregar os imóveis.'))
       .finally(() => setLoading(false));
-  }, [filters, result.page]);
+  }, [filters, result.page, source]);
 
   const handleStateChange = (state) => {
     setFilterOptions((current) => ({ ...current, cities: [] }));
-    if (state) getFilterOptions(state).then(setFilterOptions).catch(() => {});
+    const selectedFile = csvStatus?.ufs?.[String(state || '').toUpperCase()];
+    if (source === 'csv' && state && selectedFile && !selectedFile.is_current) {
+      window.open(caixaCsvUrl(state), '_blank', 'noopener,noreferrer');
+    }
+    if (state) {
+      getFilterOptions(state, source)
+        .then(setFilterOptions)
+        .catch((requestError) => setError(requestError.message || 'Não foi possível carregar as cidades.'));
+    }
+  };
+
+  const handleSourceChange = (nextSource) => {
+    const uf = String(filters.state || 'MG').toUpperCase();
+    const selectedFile = csvStatus?.ufs?.[uf];
+    if (nextSource === 'csv' && selectedFile && !selectedFile.is_current) {
+      window.open(caixaCsvUrl(uf), '_blank', 'noopener,noreferrer');
+    }
+    setSource(nextSource);
+    setResult((current) => ({ ...current, page: 1 }));
   };
 
   const handleFilter = (nextFilters) => {
     setFilters(nextFilters);
     setResult((current) => ({ ...current, page: 1 }));
+    if (source === 'csv') {
+      getFilterOptions(nextFilters.state || '', source).then(setFilterOptions).catch(() => {});
+      refreshCsvStatus();
+    }
   };
 
   return (
@@ -51,6 +85,9 @@ const Dashboard = () => {
           filterOptions={filterOptions}
           onFilter={handleFilter}
           onStateChange={handleStateChange}
+          source={source}
+          onSourceChange={handleSourceChange}
+          csvStatusReady={Object.keys(csvStatus?.ufs || {}).length > 0}
         />
       </aside>
       <main className="content-area">
