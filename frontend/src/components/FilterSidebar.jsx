@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange, source, onSourceChange, csvStatusReady }) => {
+const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange, onCityChange, source, onSourceChange, csvStatusReady }) => {
   const [draft, setDraft] = useState(filters);
 
   useEffect(() => setDraft(filters), [filters]);
@@ -11,7 +11,12 @@ const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange, source
     else next[key] = value;
     if (key === 'state') {
       delete next.city;
+      delete next.neighborhood;
       onStateChange(value);
+    }
+    if (key === 'city') {
+      delete next.neighborhood;
+      onCityChange?.(draft.state, value);
     }
     setDraft(next);
   };
@@ -44,6 +49,14 @@ const FilterSidebar = ({ filters, filterOptions, onFilter, onStateChange, source
             <option value="">Todas</option>
             {filterOptions.cities.map((city) => (
               <option key={city.slug} value={city.slug}>{city.nome}</option>
+            ))}
+          </select></div>
+
+        <div className="field"><label htmlFor="neighborhood">Bairro</label>
+          <select id="neighborhood" value={draft.neighborhood || ''} onChange={(e) => update('neighborhood', e.target.value)} disabled={!draft.city}>
+            <option value="">Todos</option>
+            {(filterOptions.neighborhoods || []).map((neighborhood) => (
+              <option key={neighborhood.slug} value={neighborhood.slug}>{neighborhood.nome} ({neighborhood.total})</option>
             ))}
           </select></div>
 

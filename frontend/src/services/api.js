@@ -19,6 +19,14 @@ export const getPropertyFinancialData = async (propertyId) => {
   return response.json();
 };
 
+export const registerPropertyForMarketAnalysis = async (propertyId, property) => {
+  const response = await fetch(`${API_BASE_URL}/imovel/${encodeURIComponent(propertyId)}/registro`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(property),
+  });
+  if (!response.ok) throw new Error('Não foi possível registrar o imóvel para análise.');
+  return response.json();
+};
+
 export const savePropertyFinancialData = async (propertyId, data) => {
   const response = await fetch(`${API_BASE_URL}/imovel/${encodeURIComponent(propertyId)}/dados-financeiros`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -51,7 +59,7 @@ export const getCsvFileStatus = async () => {
 const buildQuery = (filters = {}) => {
   const params = new URLSearchParams();
   const mapping = {
-    state: 'uf', city: 'cidade', propertyType: 'tipo', bedrooms: 'quartos',
+    state: 'uf', city: 'cidade', neighborhood: 'bairro', propertyType: 'tipo', bedrooms: 'quartos',
     parkingSpaces: 'vagas', financing: 'financiamento', auctionType: 'modalidade',
     minDiscount: 'descontoMin', minPrice: 'precoMin', maxPrice: 'precoMax',
     page: 'pagina', pageSize: 'limite', sort: 'ordem', source: 'fonte',
@@ -86,13 +94,14 @@ export const getProperty = async (id) => {
   return response.json();
 };
 
-export const getFilterOptions = async (uf = '', source = 'api') => {
+export const getFilterOptions = async (uf = '', source = 'api', city = '') => {
   const sourceParam = `fonte=${encodeURIComponent(source)}`;
   const statesResponse = await fetch(`${API_BASE_URL}/ufs?${sourceParam}`);
   if (!statesResponse.ok) throw new Error('Falha ao buscar estados');
   const statesData = await statesResponse.json();
 
   let cities = [];
+  let neighborhoods = [];
   if (uf) {
     const citiesResponse = await fetch(`${API_BASE_URL}/cidades/${uf.toLowerCase()}?${sourceParam}`);
     if (!citiesResponse.ok) {
@@ -105,9 +114,23 @@ export const getFilterOptions = async (uf = '', source = 'api') => {
     );
   }
 
+  if (uf && city) {
+    const params = new URLSearchParams({ uf, cidade: city, fonte: source });
+    const neighborhoodsResponse = await fetch(`${API_BASE_URL}/bairros?${params}`);
+    if (!neighborhoodsResponse.ok) {
+      const payload = await neighborhoodsResponse.json().catch(() => ({}));
+      throw new Error(payload.detail || 'Falha ao buscar bairros');
+    }
+    const neighborhoodsData = await neighborhoodsResponse.json();
+    neighborhoods = (neighborhoodsData.bairros || []).sort((a, b) =>
+      a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }),
+    );
+  }
+
   return {
     states: statesData.ufs || [],
     cities,
+    neighborhoods,
     propertyTypes: [
       { value: 'apartamento', label: 'Apartamento' }, { value: 'casa', label: 'Casa' },
       { value: 'sobrado', label: 'Sobrado' }, { value: 'terreno', label: 'Terreno' },

@@ -4,7 +4,7 @@ import PropertyGrid from '../components/PropertyGrid';
 import Pagination from '../components/Pagination';
 import FilterSidebar from '../components/FilterSidebar';
 
-const emptyOptions = { states: [], cities: [], propertyTypes: [], auctionTypes: [] };
+const emptyOptions = { states: [], cities: [], neighborhoods: [], propertyTypes: [], auctionTypes: [] };
 const caixaCsvUrl = (uf) => `https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_${String(uf || 'MG').toUpperCase()}.csv`;
 
 const Dashboard = () => {
@@ -17,6 +17,7 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [csvStatus, setCsvStatus] = useState(null);
+  const [sortOrder, setSortOrder] = useState('preco-menor');
 
   const refreshCsvStatus = () => getCsvFileStatus().then(setCsvStatus).catch(() => setCsvStatus({ ufs: {} }));
 
@@ -28,20 +29,20 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    getFilterOptions(filters.state || '', source).then(setFilterOptions).catch(() => setError('Não foi possível carregar os filtros.'));
-  }, [filters.state, source]);
+    getFilterOptions(filters.state || '', source, filters.city || '').then(setFilterOptions).catch(() => setError('Não foi possível carregar os filtros.'));
+  }, [filters.state, filters.city, source]);
 
   useEffect(() => {
     setLoading(true);
     setError('');
-    getProperties({ ...filters, source, page: result.page, pageSize: 20, sort: 'relevancia' })
+    getProperties({ ...filters, source, page: result.page, pageSize: 20, sort: sortOrder })
       .then(setResult)
       .catch((requestError) => setError(requestError.message || 'Não foi possível carregar os imóveis.'))
       .finally(() => setLoading(false));
-  }, [filters, result.page, source]);
+  }, [filters, result.page, source, sortOrder]);
 
   const handleStateChange = (state) => {
-    setFilterOptions((current) => ({ ...current, cities: [] }));
+    setFilterOptions((current) => ({ ...current, cities: [], neighborhoods: [] }));
     const selectedFile = csvStatus?.ufs?.[String(state || '').toUpperCase()];
     if (source === 'csv' && state && selectedFile && !selectedFile.is_current) {
       window.open(caixaCsvUrl(state), '_blank', 'noopener,noreferrer');
@@ -53,6 +54,14 @@ const Dashboard = () => {
     }
   };
 
+  const handleCityChange = (state, city) => {
+    setFilterOptions((current) => ({ ...current, neighborhoods: [] }));
+    if (!state || !city) {
+      return;
+    }
+    getFilterOptions(state, source, city).then(setFilterOptions).catch((requestError) => setError(requestError.message || 'Não foi possível carregar os bairros.'));
+  };
+
   const handleSourceChange = (nextSource) => {
     const uf = String(filters.state || 'MG').toUpperCase();
     const selectedFile = csvStatus?.ufs?.[uf];
@@ -60,6 +69,7 @@ const Dashboard = () => {
       window.open(caixaCsvUrl(uf), '_blank', 'noopener,noreferrer');
     }
     setSource(nextSource);
+    setFilters((current) => { const next = { ...current }; delete next.neighborhood; return next; });
     setResult((current) => ({ ...current, page: 1 }));
   };
 
@@ -67,7 +77,7 @@ const Dashboard = () => {
     setFilters(nextFilters);
     setResult((current) => ({ ...current, page: 1 }));
     if (source === 'csv') {
-      getFilterOptions(nextFilters.state || '', source).then(setFilterOptions).catch(() => {});
+      getFilterOptions(nextFilters.state || '', source, nextFilters.city || '').then(setFilterOptions).catch(() => {});
       refreshCsvStatus();
     }
   };
@@ -85,13 +95,27 @@ const Dashboard = () => {
           filterOptions={filterOptions}
           onFilter={handleFilter}
           onStateChange={handleStateChange}
+          onCityChange={handleCityChange}
           source={source}
           onSourceChange={handleSourceChange}
           csvStatusReady={Object.keys(csvStatus?.ufs || {}).length > 0}
         />
       </aside>
       <main className="content-area">
-        <div className="content-header"><div><h2>Imóveis encontrados</h2><span className="result-count">{result.total.toLocaleString('pt-BR')} oportunidades</span></div></div>
+        <div className="content-header">
+          <div><h2>Imóveis encontrados</h2><span className="result-count">{result.total.toLocaleString('pt-BR')} oportunidades</span></div>
+          <label className="results-sort">Ordenar por
+            <select value={sortOrder} onChange={(event) => {
+              setSortOrder(event.target.value);
+              setResult((current) => ({ ...current, page: 1 }));
+            }}>
+              <option value="preco-menor">Menor valor</option>
+              <option value="preco-maior">Maior valor</option>
+              <option value="desconto">Maior desconto</option>
+              <option value="data-leilao">Próximo leilão</option>
+            </select>
+          </label>
+        </div>
         {error && <p className="error-message">{error}</p>}
         {loading ? <p className="loading-message">Carregando imóveis...</p> : <PropertyGrid properties={result.properties} isBeloHorizonteSelected={isBeloHorizonteSelected} />}
         <Pagination

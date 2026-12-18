@@ -89,7 +89,7 @@ const PropertyCard = ({ property = {}, isBeloHorizonteSelected }) => {
       <div className="property-body">
         <h3 className="property-type">{property.tipo || 'Imóvel'}</h3>
         <p className="property-location">{property.cidade || 'Cidade não informada'} / {property.uf || '—'}</p>
-        <p className="property-address">{property.endereco || property.bairro || 'Endereço não informado'}</p>
+        <p className="property-address">{property.endereco || 'Endereço não informado'}{property.bairro ? ` - ${property.bairro}` : ''}</p>
         <div className="property-info">
           <span className="property-price">{money(property.preco)}</span>
           <span><strong>Avaliação:</strong> {money(property.avaliacao)}</span>

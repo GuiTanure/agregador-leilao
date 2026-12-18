@@ -214,6 +214,23 @@ def csv_cities(uf: str) -> dict:
     )}
 
 
+def csv_neighborhoods(uf: str, city: str) -> dict:
+    neighborhoods: dict[str, dict] = {}
+    city_filter = _slug(city)
+    for path in _csv_files(uf):
+        records, _ = _read_file(path)
+        for item in records:
+            name = str(item.get("bairro") or "").strip()
+            slug = _slug(name)
+            if item["cidadeSlug"] != city_filter or not name or not slug:
+                continue
+            neighborhood = neighborhoods.setdefault(slug, {"slug": slug, "nome": name, "total": 0})
+            neighborhood["total"] += 1
+    return {"uf": uf.upper(), "cidade": city_filter, "total": len(neighborhoods), "bairros": sorted(
+        neighborhoods.values(), key=lambda neighborhood: _plain(neighborhood["nome"]).lower(),
+    )}
+
+
 def search_csv_properties(
     *, uf: str | None, cidade: str | None, tipo: str | None, modalidade: str | None,
     preco_min: float | None, preco_max: float | None, quartos: int | None,
@@ -236,7 +253,11 @@ def search_csv_properties(
         records = [item for item in records if item["tipoSlug"] == type_filter]
     if modalidade:
         modality_filter = _slug(modalidade)
-        records = [item for item in records if item["modalidadeSlug"] == modality_filter]
+        records = [
+            item for item in records
+            if item["modalidadeSlug"] == modality_filter
+            or item["modalidadeSlug"].startswith(f"{modality_filter}-")
+        ]
     if preco_min is not None:
         records = [item for item in records if item["preco"] is not None and item["preco"] >= preco_min]
     if preco_max is not None:

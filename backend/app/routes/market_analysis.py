@@ -4,7 +4,7 @@ from uuid import uuid4
 from decimal import Decimal
 
 from bson.decimal128 import Decimal128
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app import db
@@ -37,11 +37,51 @@ def _property_id(property_id: str) -> str:
     return normalized
 
 
+def _property_filter(property_id: str) -> dict:
+    return {"$or": [{"_id": property_id}, {"property_id": property_id}]}
+
+
+@router.put("/imovel/{property_id}/registro")
+async def register_property_for_analysis(property_id: str, property_data: dict = Body(...)):
+    normalized_id = _property_id(property_id)
+
+    def value(*keys):
+        return next((property_data[key] for key in keys if property_data.get(key) is not None), None)
+
+    from app.services.property_service import PropertyService
+
+    importer = PropertyService(
+        db.properties_collection, db.auction_events_collection,
+        db.price_history_collection, db.raw_listings_collection,
+    )
+    return await importer.ingest({
+        "id": normalized_id,
+        "source": "Caixa public listing",
+        "source_listing_id": normalized_id,
+        "modality": value("modalidade", "modality"),
+        "sale_date": value("nextAuctionDate", "auction_date", "sale_date"),
+        "source_url": value("linkOficial", "url", "detail_url"),
+        "minimum_sale_value": value("preco", "minimum_sale_value", "sale_price"),
+        "appraisal_value": value("avaliacao", "evaluation_price", "appraisal_value"),
+        "property_type": value("tipo", "property_type", "propertyType"),
+        "city": value("cidade", "city"),
+        "uf": value("uf", "state"),
+        "neighborhood": value("bairro", "neighborhood"),
+        "address": value("endereco", "address"),
+        "private_area": value("areaPrivativa", "area", "private_area"),
+        "total_area": value("areaTotal", "total_area"),
+        "bedrooms": value("quartos", "bedrooms"),
+        "parking_spaces": value("vagas", "parking_spaces"),
+        "description": value("descricao", "description"),
+        "images": value("imageUrls", "images"),
+    })
+
+
 @router.get("/imovel/{property_id}/dados-financeiros")
 async def get_property_financial_data(property_id: str):
     normalized_id = _property_id(property_id)
     property_doc = await db.properties_collection.find_one(
-        {"_id": normalized_id}, {
+        _property_filter(normalized_id), {
             "property_registration_number": 1, "inscricao_imobiliaria": 1,
             "indice_cadastral": 1, "iptu": 1, "iptu_value": 1, "annual_iptu": 1,
         }
@@ -68,7 +108,7 @@ async def save_property_financial_data(property_id: str, payload: PropertyFinanc
     if not registration_number:
         raise HTTPException(status_code=422, detail="Informe a inscriÃ§Ã£o imobiliÃ¡ria ou Ã­ndice cadastral.")
     result = await db.properties_collection.update_one(
-        {"_id": normalized_id},
+        _property_filter(normalized_id),
         {"$set": {
             "property_registration_number": registration_number,
             "iptu": Decimal128(payload.iptu),

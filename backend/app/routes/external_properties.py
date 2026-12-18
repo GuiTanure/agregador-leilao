@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
-from app.services.caixa_csv_catalog import csv_cities, csv_file_status, csv_states, search_csv_properties
+from app.services.caixa_csv_catalog import csv_cities, csv_file_status, csv_neighborhoods, csv_states, search_csv_properties
 
 router = APIRouter(prefix="/api", tags=["public-properties"])
 logger = logging.getLogger(__name__)
@@ -33,6 +33,10 @@ def _plain_text(value: str | None) -> str:
     text = unicodedata.normalize("NFKD", str(value or ""))
     text = "".join(char for char in text if not unicodedata.combining(char))
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _slug(value: str | None) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", _plain_text(value)).strip("-")
 
 
 def _auction_date(value) -> date | None:
@@ -102,6 +106,32 @@ async def _attach_saved_auction_dates(properties: list[dict]) -> None:
         logger.warning("Could not attach saved auction dates to listings (%s): %s", type(error).__name__, error)
 
 
+def _sort_properties(properties: list[dict], order: str) -> None:
+    if order == "preco-menor":
+        def price_key(item):
+            try:
+                return float(item.get("preco"))
+            except (TypeError, ValueError):
+                return float("inf")
+
+        properties.sort(key=price_key)
+    elif order == "preco-maior":
+        def reverse_price_key(item):
+            try:
+                return float(item.get("preco"))
+            except (TypeError, ValueError):
+                return float("-inf")
+
+        properties.sort(key=reverse_price_key, reverse=True)
+    elif order == "desconto":
+        properties.sort(key=lambda item: float(item.get("desconto") or 0), reverse=True)
+    elif order == "data-leilao":
+        properties.sort(key=lambda item: (
+            item.get("nextAuctionDate") is not None,
+            item.get("nextAuctionDate") or "",
+        ))
+
+
 def image_candidates(property_id: str) -> list[str]:
     """Build candidate URLs; extend IMAGE_URL_PATTERNS to support more formats."""
     normalized_id = "".join(char for char in str(property_id) if char.isdigit())
@@ -152,6 +182,7 @@ async def find_image_url(client: httpx.AsyncClient, property_data: dict) -> dict
 async def get_public_properties(
     uf: str | None = None,
     cidade: str | None = None,
+    bairro: str | None = None,
     tipo: str | None = None,
     modalidade: str | None = None,
     precoMin: float | None = None,
@@ -171,7 +202,7 @@ async def get_public_properties(
 
     params = {
         key: value for key, value in {
-            "uf": uf, "cidade": cidade, "tipo": tipo, "modalidade": modalidade,
+            "uf": uf, "cidade": cidade, "bairro": bairro, "tipo": tipo, "modalidade": modalidade,
             "precoMin": precoMin, "precoMax": precoMax, "quartos": quartos,
             "vagas": vagas, "descontoMin": descontoMin, "financiamento": financiamento,
             "ordem": ordem, "pagina": pagina, "limite": limite,
@@ -180,31 +211,68 @@ async def get_public_properties(
 
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
+            global_sort = ordem in {"preco-menor", "preco-maior", "desconto", "data-leilao"} or bool(bairro)
             if fonte == "csv":
                 data = search_csv_properties(
                     uf=uf, cidade=cidade, tipo=tipo, modalidade=modalidade,
                     preco_min=precoMin, preco_max=precoMax, quartos=quartos,
                     vagas=vagas, desconto_min=descontoMin, financiamento=financiamento,
-                    ordem=ordem, pagina=pagina, limite=limite,
+                    ordem=None if global_sort else ordem,
+                    pagina=1 if global_sort else pagina,
+                    limite=1000000 if global_sort else limite,
                 )
-            else:
-                response = await client.get(f"{PUBLIC_API}/imoveis", params=params)
-                response.raise_for_status()
-                data = response.json()
-
-            results = data.get("resultados", [])
-            if fonte == "csv":
-                enriched = []
-                for item in results:
+                enriched = data.get("resultados", [])
+                for item in enriched:
                     candidates = image_candidates(str(item.get("id") or ""))
                     item["imageUrl"] = candidates[0] if candidates else None
                     item["imageUrls"] = candidates
-                    enriched.append(item)
             else:
-                enriched = await asyncio.gather(
-                    *(find_image_url(client, item) for item in results)
-                )
+                if global_sort:
+                    enriched = []
+                    remote_page = 1
+                    remote_page_size = 50
+                    remote_total = None
+                    while remote_total is None or len(enriched) < remote_total:
+                        remote_params = {
+                            key: value for key, value in params.items()
+                            if key not in {"pagina", "limite", "ordem", "bairro"}
+                        }
+                        remote_params.update({"pagina": remote_page, "limite": remote_page_size})
+                        response = await client.get(f"{PUBLIC_API}/imoveis", params=remote_params)
+                        response.raise_for_status()
+                        page_data = response.json()
+                        page_results = page_data.get("resultados", [])
+                        if remote_total is None:
+                            remote_total = int(page_data.get("total") or len(page_results))
+                        if not page_results:
+                            break
+                        enriched.extend(page_results)
+                        remote_page += 1
+                    data = {"total": remote_total or len(enriched), "pagina": pagina, "limite": limite}
+                else:
+                    response = await client.get(f"{PUBLIC_API}/imoveis", params=params)
+                    response.raise_for_status()
+                    data = response.json()
+                    enriched = data.get("resultados", [])
+
+            if bairro:
+                neighborhood_filter = _slug(bairro)
+                enriched = [item for item in enriched if _slug(item.get("bairro")) == neighborhood_filter]
+                data["total"] = len(enriched)
+
             await _attach_saved_auction_dates(enriched)
+            if global_sort:
+                _sort_properties(enriched, ordem)
+                total = int(data.get("total") or len(enriched))
+                start = (pagina - 1) * limite
+                enriched = enriched[start:start + limite]
+                data.update({"total": total, "pagina": pagina, "limite": limite})
+            else:
+                data.setdefault("total", len(enriched))
+                data.setdefault("pagina", pagina)
+                data.setdefault("limite", limite)
+            if fonte == "api":
+                enriched = await asyncio.gather(*(find_image_url(client, item) for item in enriched))
             data["resultados"] = enriched
             return data
     except httpx.HTTPError as error:
@@ -266,3 +334,36 @@ async def get_public_cities(uf: str, fonte: str = Query("api")):
         response = await client.get(f"{PUBLIC_API}/cidades/{uf}")
         response.raise_for_status()
         return response.json()
+
+
+@router.get("/bairros")
+async def get_public_neighborhoods(
+    uf: str = Query(..., min_length=2, max_length=2),
+    cidade: str = Query(..., min_length=1),
+    fonte: str = Query("api"),
+):
+    if fonte.lower() == "csv":
+        return csv_neighborhoods(uf, cidade)
+    neighborhoods: dict[str, dict] = {}
+    async with httpx.AsyncClient(timeout=20) as client:
+        page = 1
+        total = None
+        while total is None or (page - 1) * 50 < total:
+            response = await client.get(f"{PUBLIC_API}/imoveis", params={
+                "uf": uf.upper(), "cidade": cidade, "pagina": page, "limite": 50,
+            })
+            response.raise_for_status()
+            payload = response.json()
+            properties = payload.get("resultados", [])
+            total = int(payload.get("total") or len(properties)) if total is None else total
+            for item in properties:
+                name = str(item.get("bairro") or "").strip()
+                slug = _slug(name)
+                if name and slug:
+                    neighborhood = neighborhoods.setdefault(slug, {"slug": slug, "nome": name, "total": 0})
+                    neighborhood["total"] += 1
+            if not properties:
+                break
+            page += 1
+    values = sorted(neighborhoods.values(), key=lambda item: _plain_text(item["nome"]))
+    return {"uf": uf.upper(), "cidade": cidade, "total": len(values), "bairros": values}

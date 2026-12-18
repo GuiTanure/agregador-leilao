@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getITBIImportStatus, getMarketAnalysis, getPropertyFinancialData, savePropertyFinancialData, startITBIImport, startMarketAnalysis } from '../services/api';
+import { getITBIImportStatus, getMarketAnalysis, getPropertyFinancialData, registerPropertyForMarketAnalysis, savePropertyFinancialData, startITBIImport, startMarketAnalysis } from '../services/api';
 import { calculateRegistrationCost } from '../utils/registrationCost';
 
 const money = (value, digits = 0) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -30,6 +30,15 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
   const [financialDataMissing, setFinancialDataMissing] = useState({ registration: false, iptu: false });
   const [financialDataError, setFinancialDataError] = useState('');
   const [savingFinancialData, setSavingFinancialData] = useState(false);
+  const [propertyRegistrationDone, setPropertyRegistrationDone] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    registerPropertyForMarketAnalysis(property.id, property)
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setPropertyRegistrationDone(true); });
+    return () => { cancelled = true; };
+  }, [property.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,21 +47,24 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
         const data = await getPropertyFinancialData(property.id);
         if (cancelled) return;
         const registration = String(data.property_registration_number || '').trim();
-        const iptu = data.iptu ?? '';
+        const iptu = data.iptu == null || String(data.iptu).trim() === '' ? '' : String(data.iptu).trim();
         const missing = { registration: !registration, iptu: iptu === '' };
         setFinancialData({ property_registration_number: registration, iptu: String(iptu) });
         setFinancialDataMissing(missing);
         setFinancialDataStatus(missing.registration || missing.iptu ? 'required' : 'ready');
       } catch (requestError) {
         if (!cancelled) {
+          const registration = String(property.property_registration_number || property.inscricao_imobiliaria || property.indice_cadastral || '').trim();
+          setFinancialData({ property_registration_number: registration, iptu: '' });
+          setFinancialDataMissing({ registration: !registration, iptu: true });
           setFinancialDataError(requestError.message || 'Não foi possível carregar os dados financeiros do imóvel.');
           setFinancialDataStatus('error');
         }
       }
     };
-    loadFinancialData();
+    if (propertyRegistrationDone) loadFinancialData();
     return () => { cancelled = true; };
-  }, [property.id]);
+  }, [property.id, propertyRegistrationDone]);
 
   const runMarketAnalysis = useCallback(async (forceRefresh = false, isCancelled = () => false) => {
     let timer;
@@ -90,11 +102,11 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
   }, [property.id]);
 
   useEffect(() => {
-    if (financialDataStatus !== 'ready') return undefined;
+    if (!propertyRegistrationDone) return undefined;
     let cancelled = false;
     runMarketAnalysis(false, () => cancelled);
     return () => { cancelled = true; };
-  }, [financialDataStatus, runMarketAnalysis]);
+  }, [propertyRegistrationDone, runMarketAnalysis]);
 
   const saveMissingFinancialData = async (event) => {
     event.preventDefault();
@@ -120,12 +132,15 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     try {
       const data = await getPropertyFinancialData(property.id);
       const registration = String(data.property_registration_number || '').trim();
-      const iptu = data.iptu ?? '';
+      const iptu = data.iptu == null || String(data.iptu).trim() === '' ? '' : String(data.iptu).trim();
       const missing = { registration: !registration, iptu: iptu === '' };
       setFinancialData({ property_registration_number: registration, iptu: String(iptu) });
       setFinancialDataMissing(missing);
       setFinancialDataStatus(missing.registration || missing.iptu ? 'required' : 'ready');
     } catch (requestError) {
+      const registration = String(property.property_registration_number || property.inscricao_imobiliaria || property.indice_cadastral || '').trim();
+      setFinancialData({ property_registration_number: registration, iptu: '' });
+      setFinancialDataMissing({ registration: !registration, iptu: true });
       setFinancialDataError(requestError.message || 'Não foi possível carregar os dados financeiros do imóvel.');
       setFinancialDataStatus('error');
     }
@@ -167,7 +182,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     { label: 'Valor do lance', amount: auctionPrice == null ? null : Number(auctionPrice) },
     hasItbiEstimate && { label: 'ITBI (3% sobre o valor do lance)', amount: auctionPrice == null ? null : Number(auctionPrice) * 0.03 },
     hasAuctioneerFee && { label: 'Comissão do leiloeiro (5% do valor do lance)', amount: Number(auctionPrice) * 0.05 },
-    hasItbiEstimate && { label: 'Registro em cartório (Tabela MG 2026, item 5.e; ISSQN 5%)', amount: registrationCost },
+    hasItbiEstimate && { label: 'Registro em cartório (ISSQN 5%)', amount: registrationCost },
     { label: 'IPTU atualizado (não deduzido do cálculo do IR)', amount: iptuValue, fractionDigits: 2 },
     { label: 'Reforma (estimativa de 5% do lance; dedutível com comprovação)', amount: renovationCost },
     { label: 'Desocupação', amount: 5000 },
@@ -177,14 +192,23 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     + (Number.isFinite(incomeTax) ? incomeTax : 0);
   const appraisalBalance = appraisalValue == null ? null : Number(appraisalValue) - knownDebitsTotal;
   const hasPendingDebit = financialDebits.some((debit) => debit.amount == null) || incomeTax == null;
+  const appraisalRoeInputsReady = appraisalValue != null && incomeTax != null
+    && financialDebits.every((debit) => debit.amount != null && Number.isFinite(Number(debit.amount)));
+  const appraisalInvestedCapital = appraisalRoeInputsReady
+    ? financialDebits.reduce((total, debit) => total + Number(debit.amount), 0)
+    : null;
+  const appraisalRoe = appraisalInvestedCapital > 0
+    ? ((Number(appraisalValue) - appraisalInvestedCapital - Number(incomeTax)) / appraisalInvestedCapital) * 100
+    : null;
   const appraisalFinancialStatement = <section className="analysis-financial-statement" aria-label="Extrato financeiro baseado na avaliação Caixa">
     <h3>Extrato: avaliação Caixa</h3>
+    <div className="analysis-financial-line is-balance"><span>ROE estimado sobre capital investido</span><strong>{appraisalRoe == null ? 'Aguardando valores' : `${number(appraisalRoe)}%`}</strong></div>
     <div className="analysis-financial-line is-credit"><span>Valor de avaliação Caixa</span><strong>{money(appraisalValue)}</strong></div>
     {financialDebits.map((debit) => <div className="analysis-financial-line is-debit" key={debit.label}>
-      <span>{debit.label}</span><strong>{debit.amount == null ? 'Aguardando valor do lance' : money(-debit.amount, debit.fractionDigits || 0)}</strong>
+      <span>{debit.label}</span><strong>{debit.amount == null ? (debit.label.startsWith('IPTU') ? 'Informe o IPTU' : 'Aguardando valor do lance') : money(-debit.amount, debit.fractionDigits || 0)}</strong>
     </div>)}
     <div className="analysis-financial-line is-tax-base"><span>Base estimada do ganho de capital (avaliação menos lance, ITBI, registro, reforma e corretagem)</span><strong>{money(incomeTaxBase)}</strong></div>
-    <div className="analysis-financial-line is-debit"><span>Imposto de renda estimado sobre ganho de capital (reforma deduzida mediante comprovação)</span><strong>{incomeTax == null ? 'Aguardando valores para cálculo' : money(-incomeTax)}</strong></div>
+    <div className="analysis-financial-line is-debit"><span>Imposto de renda estimado sobre ganho de capital (reforma deduzida mediante comprovação)</span><strong>{incomeTax == null ? 'Aguardando valores' : money(-incomeTax)}</strong></div>
     <div className={`analysis-financial-line is-balance${appraisalBalance != null && appraisalBalance < 0 ? ' is-negative' : ''}`}><span>Saldo provisório após despesas listadas</span><strong>{appraisalBalance == null ? 'Aguardando avaliação Caixa' : money(appraisalBalance)}</strong></div>
     {hasPendingDebit && <small>O saldo não inclui despesas cujo valor do lance ainda não está disponível.</small>}
   </section>;
@@ -201,7 +225,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     { label: 'Valor do lance', amount: auctionPrice == null ? null : Number(auctionPrice) },
     hasItbiEstimate && { label: 'ITBI (3% sobre o valor do lance)', amount: auctionPrice == null ? null : Number(auctionPrice) * 0.03 },
     hasAuctioneerFee && { label: 'Comissão do leiloeiro (5% do valor do lance)', amount: Number(auctionPrice) * 0.05 },
-    hasItbiEstimate && { label: 'Registro em cartório (Tabela MG 2026, item 5.e; ISSQN 5%)', amount: registrationCost },
+    hasItbiEstimate && { label: 'Registro em cartório (ISSQN 5%)', amount: registrationCost },
     { label: 'IPTU atualizado (não deduzido do cálculo do IR)', amount: iptuValue, fractionDigits: 2 },
     { label: 'Reforma (estimativa de 5% do lance; dedutível com comprovação)', amount: renovationCost },
     { label: 'Desocupação', amount: 5000 },
@@ -219,15 +243,17 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
     ? Number(marketEstimateValue) - investedCapital - Number(marketIncomeTax)
     : null;
   const financialRoi = investedCapital > 0 ? (netProfit / investedCapital) * 100 : null;
+  const marketRoe = financialRoi;
   const marketHasPendingDebit = marketFinancialDebits.some((debit) => debit.amount == null) || marketIncomeTax == null;
   const marketFinancialStatement = <section className="analysis-financial-statement" aria-label="Extrato financeiro baseado na estimativa de mercado">
     <h3>Extrato: estimativa de mercado</h3>
+    <div className="analysis-financial-line is-balance"><span>ROE estimado sobre capital investido</span><strong>{marketRoe == null ? 'Aguardando valores' : `${number(marketRoe)}%`}</strong></div>
     <div className="analysis-financial-line is-credit"><span>Estimativa de mercado pela média ponderada</span><strong>{money(marketEstimateValue)}</strong></div>
     {marketFinancialDebits.map((debit) => <div className="analysis-financial-line is-debit" key={debit.label}>
-      <span>{debit.label}</span><strong>{debit.amount == null ? 'Aguardando valor do lance' : money(-debit.amount, debit.fractionDigits || 0)}</strong>
+      <span>{debit.label}</span><strong>{debit.amount == null ? (debit.label.startsWith('IPTU') ? 'Informe o IPTU' : 'Aguardando valor do lance') : money(-debit.amount, debit.fractionDigits || 0)}</strong>
     </div>)}
     <div className="analysis-financial-line is-tax-base"><span>Base estimada do ganho de capital (estimativa de mercado menos lance, ITBI, registro, reforma e corretagem)</span><strong>{money(marketIncomeTaxBase)}</strong></div>
-    <div className="analysis-financial-line is-debit"><span>Imposto de renda estimado sobre ganho de capital (reforma deduzida mediante comprovação)</span><strong>{marketIncomeTax == null ? 'Aguardando valores para cálculo' : money(-marketIncomeTax)}</strong></div>
+    <div className="analysis-financial-line is-debit"><span>Imposto de renda estimado sobre ganho de capital (reforma deduzida mediante comprovação)</span><strong>{marketIncomeTax == null ? 'Aguardando valores' : money(-marketIncomeTax)}</strong></div>
     <div className={`analysis-financial-line is-balance${marketBalance != null && marketBalance < 0 ? ' is-negative' : ''}`}><span>Saldo provisório após despesas listadas</span><strong>{marketBalance == null ? 'Aguardando estimativa de mercado' : money(marketBalance)}</strong></div>
     {marketHasPendingDebit && <small>O saldo não inclui despesas cujo valor ainda não está disponível.</small>}
   </section>;
@@ -279,7 +305,7 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
           <p>{financialDataError}</p>
           <button type="button" className="analysis-refresh" onClick={retryFinancialDataLookup}>Tentar novamente</button>
         </div>}
-        {financialDataStatus === 'required' && <form className="analysis-property-financial-form" onSubmit={saveMissingFinancialData}>
+        {(financialDataStatus === 'required' || financialDataStatus === 'error') && <form className="analysis-property-financial-form" onSubmit={saveMissingFinancialData}>
           <p>Não encontrei todos esses dados no cadastro do imóvel. Informe o que está faltando para continuar; os valores serão salvos no MongoDB.</p>
           <label>Inscrição imobiliária / índice cadastral
             <input type="text" value={financialData.property_registration_number} onChange={(event) => setFinancialData((current) => ({ ...current, property_registration_number: event.target.value }))} readOnly={!financialDataMissing.registration} required maxLength={100} />
@@ -291,13 +317,13 @@ const MarketAnalysisDialog = ({ property, isBeloHorizonteSelected, onClose }) =>
           <button type="submit" className="analysis-refresh" disabled={savingFinancialData}>{savingFinancialData ? 'Salvando…' : 'Salvar e continuar'}</button>
         </form>}
 
-        {financialDataStatus === 'ready' && (loading || analysis?.status === 'running' || analysis?.status === 'queued') && (
+        {(loading || analysis?.status === 'running' || analysis?.status === 'queued') && (
           <div className="analysis-progress" role="status"><span className="analysis-spinner" />
             <div><strong>{analysis?.progress || 'Iniciando análise…'}</strong><p>O processamento ocorre no backend. Você pode aguardar nesta janela.</p></div>
           </div>
         )}
-        {financialDataStatus === 'ready' && error && <p className="history-state history-error" role="alert">{error}</p>}
-        {!result && financialDataStatus === 'ready' && <div className="analysis-content">
+        {error && <p className="history-state history-error" role="alert">{error}</p>}
+        {!result && <div className="analysis-content">
           {view === 'summary' ? <section className="analysis-viability-card">
             <strong>Viabilidade financeira: {financialRoi == null ? 'Aguardando dados' : `${number(financialRoi, 2)}%`}</strong>
             <button type="button" className="analysis-refresh" onClick={() => setView('financial-details')}>Detalhes da viabilidade</button>
